@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ward Patient Book</title>
+<meta name="theme-color" content="#08666c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ward Book">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, calm, fast to scan at the bedside
+   IDEA: the ward kardex, a tabbed patient folder with a summary sheet on top
+   PICTURE: the open patient sheet itself: day of admission, NEWS2, trends, partograph
+   COLOUR and TYPE: white paper, scrubs teal, red only for abnormal values; IBM Plex Sans
+   LAYOUT: patient list left, open folder right; on phones list first, then folder */
+:root{color-scheme:light dark;--bg:light-dark(#eef3f3,#0a1113);--card:light-dark(#fff,#111b1e);--ink:light-dark(#11212a,#e3ecee);--mut:light-dark(#566870,#8fa2a8);--line:light-dark(#d7e0e2,#233539);--pri:light-dark(#08666c,#4fc2c7);--prink:light-dark(#fff,#04171a);--soft:light-dark(#e3f1f1,#132a2d);--red:light-dark(#c22b36,#ff7079);--redbg:light-dark(#fdebed,#3b1519);--amb:light-dark(#9a5c00,#ffb547);--ambbg:light-dark(#fff3dc,#36280b);--ok:light-dark(#18723f,#64d394);--okbg:light-dark(#e5f5ec,#11301f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1,h2,h3{margin:0;line-height:1.15;text-wrap:balance}h3{font-size:17px;font-weight:600;margin-bottom:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) max(3vw,14px,env(safe-area-inset-right)) 10px max(3vw,14px,env(safe-area-inset-left));background:var(--pri);color:var(--prink)}
+.brand{display:flex;align-items:center;gap:10px}.brand svg{flex:none}.brand h1{font-size:20px;font-weight:700}
+#st{font-size:13px;opacity:.85}
+.tb{display:flex;gap:8px;flex-wrap:wrap}
+.tb button{white-space:nowrap;min-height:40px;padding:6px 14px;border-radius:8px;border:1.5px solid color-mix(in srgb,var(--prink) 45%,transparent);background:transparent;cursor:pointer;font-weight:500}
+.tb button.solid{background:var(--prink);color:var(--pri);border-color:var(--prink)}
+.tb button:focus-visible{outline:3px solid var(--prink);outline-offset:2px}
+</style>
+<header class="top">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="2" width="24" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10" y="0.5" width="10" height="5" rx="2" fill="currentColor"/><path d="M8 17h4l2-5 3 9 2-4h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div><h1>Ward Patient Book</h1><div id="st">Loading…</div></div></div>
+  <div class="tb"><button class="solid" data-act="new">+ New patient</button><button data-act="export">Back up</button><button data-act="import">Restore</button><button data-act="offline" id="offbtn">Offline copy</button><button id="instbtn" hidden>Install app</button></div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:320px minmax(0,1fr);gap:18px;max-width:1440px;margin:0 auto;padding:18px max(2vw,12px) 60px;align-items:start}
+#side{position:sticky;top:76px;max-height:calc(100vh - 92px);display:flex;flex-direction:column;gap:8px}
+.sf{display:flex;gap:8px}.sf input{flex:1}.sf select{width:auto;flex:none}
+#plist{overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+.pc{display:block;width:100%;text-align:left;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.pc:hover{border-color:var(--pri)}.pc.on{border-color:var(--pri);box-shadow:inset 4px 0 0 var(--pri)}
+.pc .l1{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
+.pc .nm{font-weight:600;font-size:16px;margin:2px 0}.pc .dx{font-size:14px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc .l3{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.note{font-size:13px;color:var(--mut);line-height:1.45}
+@media(max-width:860px){.wrap{display:block}#side{position:static;max-height:none}.wrap.has #side{display:none}.wrap:not(.has) #main{display:none}}
+</style>
+<div class="wrap" id="app">
+<aside id="side">
+  <div class="sf"><select id="frot" aria-label="Rotation" style="flex:1;width:100%"></select></div>
+  <div class="sf" id="funitbox"><select id="funit" aria-label="Unit" style="flex:1;width:100%"></select></div>
+  <div class="sf"><input id="q" type="search" placeholder="Search name, bed, IP no., diagnosis" aria-label="Search patients"><select id="flt" aria-label="Status filter"><option value="current">Current</option><option value="out">Discharged / out</option><option value="alert">With alerts</option><option value="all">All</option></select></div>
+  <div id="plist"></div>
+  <p class="note" id="bk"></p>
+  <p class="note">New patients go into the rotation and unit chosen above. Use initials and IP numbers rather than full names, and follow your hospital's confidentiality rules.</p>
+</aside>
+
+<style>
+#main{display:flex;flex-direction:column;gap:14px}
+.strip{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.strip h2{font-size:clamp(22px,3vw,30px)}.strip .meta{color:var(--mut);font-size:15px;margin-top:4px}
+.back{display:none}@media(max-width:860px){.back{display:inline-flex}}
+.daybox{text-align:right}.daybox b{display:block;font-size:clamp(30px,4vw,42px);line-height:1;color:var(--pri)}.daybox span{font-size:13px;color:var(--mut)}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:5px;position:sticky;top:66px;z-index:10}
+.tabs button{flex:none;min-height:42px;padding:6px 14px;border:0;border-radius:8px;background:transparent;cursor:pointer;font-weight:500;color:var(--mut);white-space:nowrap}
+.tabs button.on{background:var(--soft);color:var(--pri);font-weight:600}
+.tabs button.mod{color:var(--pri)}
+@media(max-width:700px){.top{position:static}.tabs{top:0}.tb button{flex:1}.tb{width:100%}}
+#tab{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.hint{font-size:13px;color:var(--mut);margin:10px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.grid .w{grid-column:1/-1}
+.fl{display:flex;flex-direction:column;gap:4px}.fl>span{font-size:13px;font-weight:500;color:var(--mut)}
+input,select,textarea{width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:light-dark(#fbfdfd,#0d1618);font-size:16px}
+textarea{resize:vertical;line-height:1.45}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid color-mix(in srgb,var(--pri) 55%,transparent);outline-offset:1px}
+.ck{display:flex;gap:8px;align-items:center;font-size:15px;min-height:36px;cursor:pointer}.ck input{width:20px;min-height:20px;height:20px;flex:none;accent-color:var(--pri)}.ck.dis{color:var(--mut)}
+.cks{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 12px}
+.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500}
+.btn.pri{background:var(--pri);color:var(--prink);border-color:var(--pri)}
+.mini{min-height:34px;padding:4px 10px;font-size:14px;border-radius:7px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.mini.del,.btn.del{color:var(--red)}.arm{background:var(--red)!important;color:#fff!important;border-color:var(--red)!important}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;align-items:start}.cols>div{display:flex;flex-direction:column;gap:14px}
+details.card>summary{cursor:pointer;font-weight:600;font-size:17px}details.card[open]>summary{margin-bottom:12px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--pri);white-space:nowrap}
+.pill.r{background:var(--redbg);color:var(--red)}.pill.a{background:var(--ambbg);color:var(--amb)}.pill.g{background:var(--okbg);color:var(--ok)}.pill.m{background:transparent;border:1px solid var(--line);color:var(--mut)}
+.n-lo{background:var(--okbg);color:var(--ok)}.n-lm{background:var(--ambbg);color:var(--amb)}.n-med{background:var(--ambbg);color:var(--amb)}.n-hi{background:var(--red);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
+td.n,th.n{text-align:right;white-space:nowrap}
+.hi{color:var(--red);font-weight:700}
+.scroll{overflow-x:auto}
+.pre{white-space:pre-wrap}
+.empty{color:var(--mut);font-size:15px;padding:6px 0;margin:0}
+.calc{background:var(--soft);border-radius:8px;padding:10px 12px;margin-top:10px}.calc b{color:var(--pri)}
+.warn{background:var(--redbg);color:var(--red);border-radius:8px;padding:10px 12px;font-weight:600;margin-top:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{min-height:40px;padding:6px 14px;border:0;background:var(--card);cursor:pointer}.seg button.on{background:var(--pri);color:var(--prink)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
+</style>
+<main id="main"></main>
+</div>
+
+<style>
+.ov{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.ov .wide{grid-column:1/-1}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.kv div{background:var(--soft);border-radius:8px;padding:8px 10px}.kv span{display:block;font-size:12px;color:var(--mut)}.kv b{font-size:19px}
+.kv div.bad{background:var(--redbg)}.kv div.bad b{color:var(--red)}
+.news{display:flex;align-items:center;gap:14px}.news b{font-size:40px;line-height:1;padding:8px 14px;border-radius:10px}
+.li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.li:last-child{border:0}
+.li small{color:var(--mut)}
+.alg{border-radius:8px;padding:8px 12px;background:var(--soft);margin-top:10px}.alg.r{background:var(--redbg);color:var(--red);font-weight:600}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig .band{fill:var(--okbg)}.fig .grid{stroke:var(--line)}.fig .tk{fill:var(--mut);font-size:12px}
+.fig .l1{fill:none;stroke:var(--pri);stroke-width:2.5}.fig .l1d{fill:var(--pri)}.fig .l2{fill:none;stroke:var(--amb);stroke-width:2;stroke-dasharray:5 4}.fig .l2d{fill:var(--amb)}.fig .out{fill:var(--red)}
+.fig .al{stroke:var(--amb);stroke-width:2}.fig .ac{stroke:var(--red);stroke-width:2}.fig .alt{fill:var(--amb);font-size:12px;font-weight:600}.fig .act{fill:var(--red);font-size:12px;font-weight:600}
+.lr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr);gap:8px;margin-top:8px}
+.lrh{font-size:12px;color:var(--mut);margin-top:12px}
+@media(max-width:600px){.lr{grid-template-columns:1fr 1fr}.lrh{display:none}}
+.rd{border-left:4px solid var(--pri);padding:12px 16px;background:var(--card);border-radius:0 10px 10px 0;border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.rd h4{margin:0 0 8px;font-size:16px}.rd dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}.rd dt{font-weight:600;color:var(--pri);max-width:12em}.rd dd{margin:0;white-space:pre-wrap}
+.task{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}.task input{width:22px;min-height:22px;height:22px;margin-top:2px;flex:none;accent-color:var(--pri)}.task.d .tx{text-decoration:line-through;color:var(--mut)}.task .tx{flex:1}
+#modal{position:fixed;inset:0;background:rgb(0 0 0/.45);display:grid;place-items:center;padding:16px;z-index:50}
+#modal[hidden]{display:none}#modal .card{width:min(640px,100%);max-height:90vh;overflow:auto}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:99px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}
+#toast.on{opacity:1}
+.ah{font-size:15px;margin:14px 0 6px}.ah.r{color:var(--red)}.ah.a{color:var(--amb)}.ah.i,.ah.s{color:var(--pri)}
+.alr{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px;margin-bottom:6px;background:var(--soft)}.alr.r{background:var(--redbg);color:var(--red);font-weight:600}.alr.a{background:var(--ambbg)}.alr.i{background:transparent;border:1px solid var(--line)}.alr .pill{flex:none}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}.gal.sm{grid-template-columns:repeat(auto-fill,minmax(84px,110px));gap:8px;margin-top:8px}
+.gi{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}.gi figcaption{padding:8px 10px;font-size:14px}
+.gth{display:grid;place-items:center;width:100%;aspect-ratio:4/3;padding:0;border:0;background:var(--soft);cursor:pointer;border-radius:8px;overflow:hidden}.gi .gth{border-radius:0}.gth img{width:100%;height:100%;object-fit:cover}
+img.full{display:block;max-width:100%;max-height:70vh;margin:10px auto;border-radius:8px}
+.welcome{text-align:center;padding:40px 20px}.welcome h2{font-size:clamp(24px,3vw,34px);margin:14px 0 8px}.welcome p{max-width:58ch;margin:0 auto 10px;color:var(--mut)}
+</style>
+<div id="modal" hidden></div><div id="toast" role="status"></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<script data-app>
+{
+const LS='wardbook.v1',LSU='wardbook.ui',LSB='wardbook.lastbackup';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mkid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const nowDT=()=>{const d=new Date();return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
+const pdate=s=>{if(!s)return null;const [y,m,d]=String(s).slice(0,10).split('-').map(Number);return y&&m&&d?new Date(y,m-1,d):null};
+const addDays=(s,n)=>{const d=pdate(s);if(!d)return '';d.setDate(d.getDate()+n);return ymd(d)};
+const fmtD=s=>{const d=pdate(s);return d?d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):''};
+const fmtDT=s=>{const d=pdate(s);if(!d)return '';const t=String(s).slice(11,16);return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})+(t?' '+t:'')};
+const dBetween=(a,b)=>{const x=pdate(a),y=pdate(b);return x&&y?Math.round((y-x)/864e5):null};
+const num=v=>v===''||v==null||isNaN(+v)?null:+v;
+const one=s=>String(s||'').trim().replace(/\s*\n+\s*/g,'; ');
+const sortD=(a,k)=>[...a].sort((x,y)=>(y[k]||'')<(x[k]||'')?-1:1);
+
+/* ---------- rotations, units and the sections each one switches on ---------- */
+const ROT={
+'Internal Medicine':['Male medical ward','Female medical ward','Other medical unit'],
+'Obstetrics & Gynaecology':['High-risk (antenatal)','Cube 1','Cube 2','Postpartum / postnatal','Gynaecology ward','Gynae-oncology','Other O&G unit'],
+'Paediatrics':['General paediatric ward','Paediatric oncology','Newborn Unit (NBU)','Other paeds unit'],
+'Surgery':['Emergency department','General surgery','Paediatric surgery','Urology','Cardiothoracic','Plastics & burns','Neurosurgery','Other surgical unit'],
+'Psychiatry':['Psychiatry ward','Other psychiatry unit']};
+const UMOD={'High-risk (antenatal)':['obs'],'Cube 1':['obs'],'Cube 2':['obs'],'Postpartum / postnatal':['obs'],'Other O&G unit':['obs','gyn'],'Gynaecology ward':['gyn','surg'],'Gynae-oncology':['gyn','onc','surg'],
+'General paediatric ward':['paeds'],'Paediatric oncology':['paeds','onc'],'Newborn Unit (NBU)':['paeds','nbu'],'Other paeds unit':['paeds'],
+'Emergency department':['ed'],'General surgery':['surg'],'Paediatric surgery':['surg','paeds'],'Urology':['surg'],'Cardiothoracic':['surg'],'Plastics & burns':['surg','burns'],'Neurosurgery':['surg','neuro'],'Other surgical unit':['surg'],
+'Psychiatry ward':['psych'],'Other psychiatry unit':['psych']};
+const MODS=[['obs','Obstetrics'],['gyn','Gynaecology'],['onc','Oncology'],['paeds','Paediatrics'],['nbu','Newborn (NBU)'],['surg','Surgery & operations'],['ed','Emergency & trauma'],['burns','Burns & flap care'],['neuro','Neuro observations'],['psych','Psychiatry']];
+const MODTAB={obs:'Obstetrics',gyn:'Gynaecology',onc:'Oncology',nbu:'Newborn',surg:'Surgery',ed:'Emergency',psych:'Psychiatry'};
+function ageM(p){const d=p.demo;if(d.dob){const b=pdate(d.dob);if(b)return (pdate(today())-b)/864e5/30.44}
+  const m=String(d.age||'').toLowerCase().match(/([\d.]+)\s*([a-z]*)/);if(!m)return null;const n=+m[1],u=m[2];
+  return /^d/.test(u)?n/30.44:/^w/.test(u)?n/4.35:/^m/.test(u)?n:n*12}
+function mods(p){const s=new Set(UMOD[p.demo.unit]||[]);const mx=p.demo.mx||{};for(const k in mx)if(mx[k]===true)s.add(k);const a=ageM(p);if(a!=null&&a<156)s.add('paeds');if(s.has('burns')||s.has('neuro'))s.add('surg');return s}
+const isPaed=p=>mods(p).has('paeds')||mods(p).has('nbu');
+const useNews=p=>!isPaed(p)&&!mods(p).has('obs');
+
+/* ---------- data: kept on this device only (IndexedDB), no account ---------- */
+const SRC=(()=>{try{return '<!DOCTYPE html>\n'+document.documentElement.outerHTML}catch(e){return ''}})();
+let S={patients:{}},mode='idb',IDB=null,lastBk=0,booted=false;
+const LISTKEYS=['vitals','labs','imaging','meds','rounds','tasks','problems','devices','consults','mon','deliv','chemo','nbmon','ops','neuro','drains','wound','scales','files'];
+const OBJKEYS=['demo','hx','ros','exam','plan','obs','gyn','onc','nb','sx','ps','pd'];
+function newPatient(){const p={id:mkid(),created:Date.now(),updated:Date.now()};norm(p);const r=ui.frot!=='all'?ui.frot:'';Object.assign(p.demo,{status:'Admitted',doa:today(),clerked:today(),rot:r,unit:r?(ui.funit!=='all'?ui.funit:ROT[r][0]):''});return p}
+function norm(p){for(const k of OBJKEYS)if(!p[k]||typeof p[k]!=='object'||Array.isArray(p[k]))p[k]={};for(const k of LISTKEYS)if(!Array.isArray(p[k]))p[k]=[];return p}
+const ui={cur:null,tab:'overview',q:'',filter:'current',frot:'all',funit:'all',edit:null,labPanel:'FBC (full blood count)',vParam:'hr',nbParam:'wt',rview:'notes',linkImg:''};
+try{const u=JSON.parse(localStorage.getItem(LSU)||'{}');if(ROT[u.frot]){ui.frot=u.frot;if(ROT[u.frot].includes(u.funit))ui.funit=u.funit}}catch(e){}
+const saveUI=()=>{try{localStorage.setItem(LSU,JSON.stringify({frot:ui.frot,funit:ui.funit}))}catch(e){}};
+const P=()=>S.patients[ui.cur];
+const getP=(o,path)=>path.split('.').reduce((a,k)=>a==null?a:a[k],o);
+const setP=(o,path,v)=>{const ks=path.split('.');const last=ks.pop();const t=ks.reduce((a,k)=>a[k]??(a[k]={}),o);t[last]=v};
+function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('wardbook',1)}catch(e){rej(e);return}
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('patients'))d.createObjectStore('patients',{keyPath:'id'});if(!d.objectStoreNames.contains('blobs'))d.createObjectStore('blobs')};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error('blocked'))})}
+function idb(store,m,fn){return new Promise((res,rej)=>{let out;const t=IDB.transaction(store,m);const q=fn(t.objectStore(store));if(q)q.onsuccess=()=>{out=q.result};t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
+const putBlob=(id,b)=>idb('blobs','readwrite',s=>s.put(b,id));
+const getBlob=id=>IDB?idb('blobs','readonly',s=>s.get(id)):Promise.resolve(null);
+const delBlob=id=>IDB?idb('blobs','readwrite',s=>s.delete(id)).catch(()=>{}):null;
+const timers={};
+function setStatus(t){const n=Object.keys(S.patients).length;$('#st').textContent=t||(Object.keys(timers).length?'Saving…':mode==='idb'?`Saved on this device · ${n} patient${n===1?'':'s'}`:'Saved in this browser (small storage, back up often)');
+  const el=$('#bk');if(!el)return;if(!n){el.textContent='';return}const d=lastBk?Math.floor((Date.now()-lastBk)/864e5):null;
+  el.innerHTML=d==null?'<span class="hi">Not backed up yet.</span> Your patients live only on this device. Tap Back up and keep the file safe.':d>=3?`<span class="hi">Last backup ${d} days ago.</span> Tap Back up.`:`Last backup ${d===0?'today':d===1?'yesterday':d+' days ago'}.`}
+function touch(p){p.updated=Date.now();queue(p.id)}
+function queue(id){clearTimeout(timers[id]);timers[id]=setTimeout(()=>write(id),500);setStatus()}
+async function write(id){clearTimeout(timers[id]);delete timers[id];const p=S.patients[id];
+  try{if(mode==='idb'){if(p)await idb('patients','readwrite',s=>s.put(p));else await idb('patients','readwrite',s=>s.delete(id))}
+    else localStorage.setItem(LS,JSON.stringify({patients:S.patients}))}catch(e){toast('Could not save on this device ('+(e&&e.name||'error')+'). Back up now.')}
+  setStatus()}
+function flushAll(){for(const id of Object.keys(timers))write(id)}
+addEventListener('pagehide',flushAll);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAll()});
+async function boot(){
+  try{IDB=await idbOpen();const all=await idb('patients','readonly',s=>s.getAll());(all||[]).forEach(p=>{if(p&&p.id)S.patients[p.id]=norm(p)});
+    let old=null;try{old=JSON.parse(localStorage.getItem(LS)||'null')}catch(e){}
+    if(old&&old.patients){const del=new Set(old.deleted||[]);for(const p of Object.values(old.patients)){if(!p||!p.id||del.has(p.id))continue;const c=S.patients[p.id];if(!c||(p.updated||0)>(c.updated||0)){S.patients[p.id]=norm(p);await idb('patients','readwrite',s=>s.put(S.patients[p.id]))}}try{localStorage.removeItem(LS)}catch(e){}}
+  }catch(e){mode='ls';IDB=null;try{const o=JSON.parse(localStorage.getItem(LS)||'null');if(o&&o.patients)for(const p of Object.values(o.patients))if(p&&p.id)S.patients[p.id]=norm(p)}catch(e2){}}
+  try{lastBk=+localStorage.getItem(LSB)||0}catch(e){}
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+  booted=true;render();setStatus()}
+
+/* ---------- clinical helpers ---------- */
+const isIn=p=>['Admitted','Critical'].includes(p.demo.status||'Admitted');
+const dayOfAdm=p=>{const n=dBetween(p.demo.doa,p.demo.dod&&!isIn(p)?p.demo.dod:today());return n==null?null:n+1};
+const VR={temp:[36,37.9],hr:[50,100],rr:[12,20],sbp:[90,139],dbp:[60,89],spo2:[94,100],rbs:[4,11],pain:[0,6],gcs:[15,15]};
+function rangesFor(p){const R={...VR},m=ageM(p);if(mods(p).has('nbu')||(m!=null&&m<1)){return {...R,hr:[100,180],rr:[30,60],sbp:[50,80],dbp:null,temp:[36.5,37.5],spo2:[90,100],rbs:[2.6,8]}}
+  if(m==null||m>=192)return R;const T=[[12,[100,160],[30,50],[70,100]],[24,[90,150],[24,40],[80,110]],[72,[80,140],[22,34],[85,115]],[144,[70,120],[18,30],[90,120]],[192,[60,100],[12,20],[100,130]]];
+  const r=T.find(x=>m<x[0]);return {...R,hr:r[1],rr:r[2],sbp:r[3],dbp:null}}
+let VRc=VR;const setR=p=>{VRc=p?rangesFor(p):VR};
+const isHi=(k,v)=>{v=num(v);const r=VRc[k];return v!=null&&!!r&&(v<r[0]||v>r[1])};
+const hc=(k,v)=>isHi(k,v)?' class="n hi"':' class="n"';
+function news(v){
+  const rr=num(v.rr),sp=num(v.spo2),sb=num(v.sbp),hr=num(v.hr),t=num(v.temp);
+  if([rr,sp,sb,hr,t].some(x=>x==null))return null;
+  let s=0,three=false;const add=n=>{s+=n;if(n===3)three=true};
+  add(rr<=8?3:rr<=11?1:rr<=20?0:rr<=24?2:3);add(sp<=91?3:sp<=93?2:sp<=95?1:0);add(v.o2==='On oxygen'?2:0);
+  add(sb<=90?3:sb<=100?2:sb<=110?1:sb<=219?0:3);add(hr<=40?3:hr<=50?1:hr<=90?0:hr<=110?1:hr<=130?2:3);
+  add(v.avpu&&v.avpu[0]!=='A'?3:0);add(t<=35?3:t<=36?1:t<=38?0:t<=39?1:2);
+  return{s,risk:s>=7?'High risk':s>=5?'Medium risk':three?'Low–medium risk':'Low risk',cls:s>=7?'n-hi':s>=5?'n-med':three?'n-lm':'n-lo'};
+}
+const byDT=(a,b)=>(b.dt||'')<(a.dt||'')?-1:1;
+const latest=(a,k='dt')=>sortD(a.filter(x=>x[k]),k)[0];
+const latestV=p=>latest(p.vitals);
+function vstr(v){const a=[];if(v.temp)a.push(`T ${v.temp}°C`);if(v.hr)a.push(`PR ${v.hr}`);if(v.rr)a.push(`RR ${v.rr}`);if(v.sbp||v.dbp)a.push(`BP ${v.sbp||'?'}/${v.dbp||'?'}`);if(v.spo2)a.push(`SpO₂ ${v.spo2}%${v.o2==='On oxygen'?' on O₂'+(v.o2d?' ('+v.o2d+')':''):' RA'}`);if(v.avpu&&v.avpu[0]!=='A')a.push('AVPU '+v.avpu[0]);if(v.gcs)a.push(`GCS ${v.gcs}/15`);if(v.rbs)a.push(`RBS ${v.rbs}`);if(v.pain)a.push(`pain ${v.pain}/10`);return a.join(', ')}
+const medActive=m=>!m.stop||m.stop>=today();
+const medDay=m=>{const n=dBetween(m.start,medActive(m)?today():m.stop);return n==null?null:n+1};
+const activeMeds=p=>p.meds.filter(medActive);
+function flag(val,ref){const v=parseFloat(val);if(isNaN(v)||!ref)return '';const r=String(ref).replace(/\s/g,'');let m;
+  if(m=r.match(/^<=?(-?[\d.]+)$/))return v>+m[1]?'High':'';
+  if(m=r.match(/^>=?(-?[\d.]+)$/))return v<+m[1]?'Low':'';
+  if(m=r.match(/^(-?[\d.]+)[–-](-?[\d.]+)$/))return v<+m[1]?'Low':v>+m[2]?'High':'';return ''}
+function latestLabs(p){const m={};for(const l of p.labs){const k=l.panel+'|'+l.test;if(!m[k]||(l.dt||'')>(m[k].dt||''))m[k]=l}return Object.values(m)}
+const abnLabs=p=>latestLabs(p).map(l=>({...l,f:flag(l.val,l.ref)})).filter(l=>l.f);
+const lastRound=p=>latest(p.rounds,'date');
+const openTasks=p=>p.tasks.filter(t=>!t.done);
+const allergyBad=a=>a&&!/^(none|nil|no|nkda|nkfa|no known)/i.test(a.trim());
+function wtKg(p){const v=latest(p.vitals.filter(x=>num(x.wt)!=null));if(v)return +v.wt;const n=latest(p.nbmon.filter(x=>num(x.wt)!=null));if(n)return n.wt/1000;return num(p.pd.wt)??num(p.demo.wt)}
+const htCm=p=>num(p.pd.len)??num(p.demo.ht);
+/* obstetric */
+function gaFrom(p,on){const o=p.obs,d=on||today();let days=null;if(o.edd)days=280-dBetween(d,o.edd);else if(o.lmp)days=dBetween(o.lmp,d);return days==null||days<0?null:days}
+const gaTxt=d=>d==null?'':`${Math.floor(d/7)}+${d%7} wks`;
+const eddOf=p=>p.obs.edd||(p.obs.lmp?addDays(p.obs.lmp,280):'');
+const lastDeliv=p=>latest(p.deliv);
+const pnDay=p=>{const d=lastDeliv(p);return d?dBetween(d.dt,today()):null};
+/* surgery */
+const lastOp=p=>latest(p.ops,'date');
+const pod=p=>{const o=lastOp(p);return o?dBetween(o.date,today()):null};
+/* newborn */
+const nbBirth=p=>p.nb.dobt||p.demo.dob||'';
+const nbAge=p=>{const b=nbBirth(p);return b?dBetween(b,today()):null};
+function nbFluids(p,age,w){const r=[60,80,100,120,150][Math.min(Math.max(age,0),4)];return{r,tot:Math.round(r*w),hr:(r*w/24).toFixed(1),feed:Math.round(r*w/8)}}
+function maint(w){const ml=w<=10?100*w:w<=20?1000+50*(w-10):1500+20*(w-20);return{ml:Math.round(ml),hr:(ml/24).toFixed(0)}}
+/* psychiatry scales */
+function interp(s,v){v=num(v);if(v==null)return '';const b=a=>(a.find(x=>v<=x[0])||[0,''])[1];
+  switch(s){case 'PHQ-9':return b([[4,'Minimal'],[9,'Mild'],[14,'Moderate'],[19,'Moderately severe'],[27,'Severe']]);
+  case 'GAD-7':return b([[4,'Minimal'],[9,'Mild'],[14,'Moderate'],[21,'Severe']]);
+  case 'EPDS':return v>=13?'Probable depression (≥13)':v>=10?'Possible depression (10–12)':'Below threshold';
+  case 'MMSE':return v>=24?'No significant impairment':v>=18?'Mild impairment':'Severe impairment';
+  case 'MoCA':return v>=26?'Normal (≥26)':'Below normal (<26)';
+  case 'AUDIT':return b([[7,'Low risk'],[15,'Increasing risk'],[19,'Harmful use'],[40,'Possible dependence']]);
+  case 'CIWA-Ar':return v<8?'Minimal withdrawal':v<=15?'Moderate withdrawal':'Severe withdrawal';
+  case 'COWS':return v<5?'No active withdrawal':v<=12?'Mild':v<=24?'Moderate':v<=36?'Moderately severe':'Severe'}return ''}
+
+/* ---------- lab panels (typical adult ranges, editable) ---------- */
+const PANELS={
+'FBC (full blood count)':[['Haemoglobin','g/dL','12–17.5'],['WBC','×10⁹/L','4–11'],['Neutrophils','×10⁹/L','2–7.5'],['Lymphocytes','×10⁹/L','1–4'],['Platelets','×10⁹/L','150–400'],['MCV','fL','80–100'],['Haematocrit','%','36–52']],
+'UECs (urea, electrolytes, creatinine)':[['Sodium','mmol/L','135–145'],['Potassium','mmol/L','3.5–5.1'],['Chloride','mmol/L','98–107'],['Bicarbonate','mmol/L','22–29'],['Urea','mmol/L','2.5–7.8'],['Creatinine','µmol/L','53–115'],['eGFR','mL/min/1.73m²','>90']],
+'LFTs (liver function)':[['ALT','U/L','7–56'],['AST','U/L','10–40'],['ALP','U/L','44–147'],['GGT','U/L','9–48'],['Total bilirubin','µmol/L','5–21'],['Direct bilirubin','µmol/L','0–5'],['Albumin','g/L','35–50'],['Total protein','g/L','60–80']],
+'Calcium, magnesium, phosphate':[['Calcium (corrected)','mmol/L','2.15–2.55'],['Magnesium','mmol/L','0.7–1.0'],['Phosphate','mmol/L','0.8–1.5']],
+'Coagulation':[['PT','s','11–13.5'],['INR','','0.8–1.2'],['aPTT','s','25–35'],['Fibrinogen','g/L','2–4']],
+'Glucose':[['RBS','mmol/L','3.9–7.8'],['FBS','mmol/L','3.9–5.6'],['HbA1c','%','4–5.6'],['OGTT 2 h','mmol/L','<7.8']],
+'Inflammatory markers':[['CRP','mg/L','0–5'],['ESR','mm/hr','0–20'],['Procalcitonin','ng/mL','0–0.5']],
+'Blood gas (ABG / VBG)':[['pH','','7.35–7.45'],['pCO₂','mmHg','35–45'],['pO₂','mmHg','80–100'],['HCO₃⁻','mmol/L','22–26'],['Base excess','mmol/L','-2–2'],['Lactate','mmol/L','0.5–2']],
+'Cardiac markers':[['Troponin','ng/mL',''],['CK-MB','U/L','0–25'],['BNP','pg/mL','0–100']],
+'Lipid profile':[['Total cholesterol','mmol/L','<5.2'],['LDL','mmol/L','<3.4'],['HDL','mmol/L','>1.0'],['Triglycerides','mmol/L','<1.7']],
+'Thyroid function':[['TSH','mIU/L','0.4–4.0'],['Free T4','pmol/L','12–22'],['Free T3','pmol/L','3.1–6.8']],
+'Anaemia work-up':[['Ferritin','ng/mL','30–300'],['Serum iron','µmol/L','10–30'],['Reticulocytes','%','0.5–2.5'],['Vitamin B12','pg/mL','200–900'],['Folate','ng/mL','>4'],['Peripheral blood film','','']],
+'Group & crossmatch / transfusion':[['Blood group & Rh','',''],['Units crossmatched','',''],['Units transfused','',''],['Post-transfusion Hb','g/dL','']],
+'ANC profile (antenatal)':[['Blood group & Rh','',''],['Haemoglobin','g/dL','11–14'],['VDRL / RPR','',''],['HIV test','',''],['HBsAg','',''],['Urinalysis (protein, glucose)','',''],['RBS / OGTT','mmol/L','']],
+'Pre-eclampsia panel':[['Platelets','×10⁹/L','150–400'],['ALT','U/L','7–56'],['AST','U/L','10–40'],['Creatinine','µmol/L','44–80'],['Uric acid','µmol/L','150–350'],['LDH','U/L','140–280'],['Urine protein (dipstick)','',''],['Urine PCR','mg/mmol','<30']],
+'Tumour markers':[['CA-125','U/mL','<35'],['β-hCG','mIU/mL',''],['AFP','ng/mL','<10'],['CEA','ng/mL','<5'],['PSA','ng/mL','<4'],['LDH','U/L','140–280']],
+'Neonatal':[['Total serum bilirubin','µmol/L',''],['Direct bilirubin','µmol/L','<34'],['Blood glucose','mmol/L','2.6–7'],['PCV / haematocrit','%','45–65'],['CRP','mg/L','0–10'],['Blood culture','',''],['Baby blood group','',''],['Mother blood group','',''],['Direct Coombs test','','']],
+'Pancreas, urate, LDH':[['Amylase','U/L','30–110'],['Lipase','U/L','0–160'],['Uric acid','µmol/L','200–430'],['LDH','U/L','140–280']],
+'Infection screen & serology':[['Malaria (mRDT / BS for MPS)','',''],['HIV test','',''],['CD4 count','cells/µL','500–1500'],['HIV viral load','copies/mL',''],['HBsAg','',''],['HCV antibody','',''],['VDRL / RPR','',''],['Blood culture & sensitivity','',''],['GeneXpert / sputum AFB','',''],['Wound / pus swab C&S','','']],
+'Urinalysis':[['Appearance','',''],['pH','','4.5–8'],['Specific gravity','','1.005–1.030'],['Protein','',''],['Glucose','',''],['Ketones','',''],['Blood','',''],['Leukocytes','',''],['Nitrites','',''],['Microscopy','',''],['Urine culture & sensitivity','',''],['Urine pregnancy test','','']],
+'CSF analysis':[['Appearance','',''],['Opening pressure','cmH₂O','10–20'],['CSF WBC','cells/µL','0–5'],['CSF protein','g/L','0.15–0.45'],['CSF glucose','mmol/L','2.5–4.4'],['Gram stain / India ink / CrAg','',''],['CSF culture','','']],
+'Drug levels & toxicology':[['Lithium','mmol/L','0.6–1.0'],['Valproate','mg/L','50–100'],['Carbamazepine','mg/L','4–12'],['Phenytoin','mg/L','10–20'],['Digoxin','ng/mL','0.5–2.0'],['Urine drug screen','',''],['Blood alcohol','','']],
+'Stool':[['Stool O/C','',''],['Occult blood','',''],['Stool culture','','']],
+'Histology / cytology':[['Histology report','',''],['Cytology (FNA, Pap)','',''],['Bone marrow','','']],
+'Other test (type your own)':[['','','']]
+};
+
+/* ---------- list definitions ---------- */
+const L={
+vitals:{t:'Add a vitals reading',req:'dt',f:[['dt','Date & time','datetime-local'],['temp','Temp °C','number'],['hr','Pulse /min','number'],['rr','Resp rate /min','number'],['sbp','Systolic BP','number'],['dbp','Diastolic BP','number'],['spo2','SpO₂ %','number'],['o2','Oxygen','select',['Room air','On oxygen']],['o2d','O₂ device & flow'],['avpu','AVPU','select',['A','C (new confusion)','V','P','U']],['gcs','GCS /15','number'],['rbs','RBS mmol/L','number'],['pain','Pain score 0–10','number'],['intake','Fluid intake mL','number'],['urine','Urine output mL','number'],['wt','Weight kg','number'],['note','Notes / taken by','text','','w']],def:()=>({dt:nowDT(),o2:'Room air',avpu:'A'})},
+meds:{t:'Add a medication or fluid',req:'drug',f:p=>[['drug','Drug / fluid / blood product'],...(isPaed(p)?[['mgkg','Dose per kg (mg/kg)','number']]:[]),['dose','Dose (e.g. 1 g, 500 mL)'],['route','Route','select',['PO','IV','IV infusion','IM','SC','SL','PR','Inhaled','Nebulised','Topical','NG tube','Intrathecal','Other']],['freq','Frequency','select',['OD','BD','TDS','QID','Q4H','Q6H','Q8H','Q12H','Nocte','STAT','PRN','Continuous','Weekly','Other']],['start','Start date','date'],['stop','Stop date (blank if ongoing)','date'],['ind','Indication'],['note','Notes (levels, side effects, review date)','text','','w']],def:()=>({start:today(),route:'PO',freq:'OD'})},
+imaging:{t:'Add imaging or other investigation',req:'type',f:[['date','Date','date'],['type','Type','select',['Chest X-ray','X-ray (other)','Ultrasound (abdominal)','Obstetric ultrasound','Pelvic / transvaginal ultrasound','Cranial ultrasound','Doppler ultrasound','FAST / eFAST','CT scan','MRI','Mammogram','Contrast study (barium, IVU, RUG)','ECG','Echocardiogram','EEG','Endoscopy / colonoscopy','Biopsy / histology','Bone marrow aspirate','Lumbar puncture','Paracentesis / thoracentesis','Other']],['region','Region / request details'],['status','Status','select',['Requested','Done, awaiting report','Reported']],['find','Findings','textarea','','w'],['imp','Impression / conclusion','textarea','','w']],def:()=>({date:today(),status:'Requested'})},
+rounds:{t:'Add a daily ward round / follow-up',req:'date',f:p=>{const m=mods(p),x=[];
+  if(m.has('surg'))x.push(['wound','Wound'],['drn','Drains & output'],['spain','Pain & analgesia'],['bowel','Bowels (flatus, BO) & diet'],['mob','Mobilisation']);
+  if(m.has('obs'))x.push(['fund','Uterus / fundal height'],['loch','Lochia / PV bleeding'],['perin','Perineum / CS wound'],['breast','Breasts & breastfeeding'],['bladder','Bladder'],['fetal','Fetal wellbeing (FHR, movements) / baby check'],['pmood','Mood']);
+  if(m.has('nbu'))x.push(['nwt','Weight today'],['nfeed','Feeds & tolerance'],['njaun','Jaundice / TSB'],['nact','Activity, suck, temperature control']);
+  if(m.has('neuro'))x.push(['nobs','GCS, pupils, limb power']);
+  if(m.has('onc'))x.push(['otox','Chemo day & toxicities (fever, mucositis, counts)']);
+  if(m.has('psych'))x.push(['mse','Brief MSE (mood, affect, thought, perception, insight)'],['prisk','Risk today & observation level'],['adh','Medication adherence & side effects']);
+  return [['date','Date','date'],['by','Reviewed by (consultant / registrar / team)'],['s','S: complaints & overnight events','textarea','','w'],['o','O: examination & vitals','textarea','','w'],...x.map(([k,l])=>[k,l]),['labs','Labs & results reviewed today','textarea','','w'],['img','Imaging & other investigations reviewed','textarea','','w'],['a','A: assessment & progress','textarea','','w'],['p','P: plan','textarea','','w'],['todo','New tasks from this plan (one per line, added to your task list)','textarea','','w']]},def:()=>({date:today()})},
+tasks:{t:'Add a task / pending item',req:'task',f:[['task','Task (e.g. follow up blood culture, book CT)','text','','w'],['cat','Type','select',['Lab','Imaging','Review','Procedure','Medication','Referral','Discharge','Other']],['due','Due','date']],def:()=>({cat:'Lab',due:today()})},
+problems:{t:'Add a problem',req:'prob',f:[['prob','Problem','text','','w'],['since','Since','date'],['st','Status','select',['Active','Resolved']],['note','Notes','text','','w']],def:()=>({st:'Active',since:today()})},
+devices:{t:'Add a line or device',req:'dev',f:[['dev','Line / device','select',['Peripheral cannula','Central line','Urinary catheter','Suprapubic catheter','NG tube','Chest drain','Wound drain','Oxygen','Tracheostomy','EVD / shunt','Stoma','Other']],['site','Site / size'],['ins','Inserted','date'],['rem','Removed','date'],['note','Notes','text','','w']],def:()=>({ins:today()})},
+consults:{t:'Add a consult or referral',req:'spec',f:[['spec','Specialty / team'],['date','Requested','date'],['reason','Reason','text','','w'],['resp','Response / recommendations','textarea','','w']],def:()=>({date:today()})},
+mon:{t:'Add a monitoring entry (partograph / antenatal)',req:'dt',f:[['dt','Date & time','datetime-local'],['cx','Cervix dilatation (cm)','number'],['desc','Descent (fifths palpable)','select',['','5/5','4/5','3/5','2/5','1/5','0/5']],['contr','Contractions per 10 min','number'],['cdur','Contraction length','select',['','<20 s','20–40 s','>40 s']],['fhr','Fetal heart rate /min','number'],['liq','Liquor','select',['','I – intact','C – clear','M – meconium','B – blood-stained','A – absent']],['mould','Moulding','select',['','0','+','++','+++']],['bp','Maternal BP'],['pulse','Maternal pulse','number'],['temp','Maternal temp °C','number'],['urine','Urine (volume, protein, ketones)'],['oxy','Oxytocin (U/L, drops/min)'],['mg','MgSO₄ checks (reflexes, RR, urine output)'],['note','Drugs, IV fluids, notes','text','','w']],def:()=>({dt:nowDT()})},
+deliv:{t:'Add a delivery record',req:'dt',f:[['dt','Date & time of delivery','datetime-local'],['mode','Mode','select',['SVD','Assisted (vacuum)','Assisted breech','Emergency CS','Elective CS','Other']],['ind','Indication (if CS / assisted)'],['out','Outcome','select',['Live birth','Fresh stillbirth','Macerated stillbirth','Early neonatal death']],['sex','Baby sex','select',['','Male','Female','Ambiguous']],['bwt','Birth weight (g)','number'],['ap1','APGAR 1 min','number'],['ap5','APGAR 5 min','number'],['ap10','APGAR 10 min','number'],['plac','Placenta & membranes','select',['','Complete','Incomplete','Manual removal']],['ebl','Blood loss (mL)','number'],['per','Perineum','select',['','Intact','Episiotomy','1st degree tear','2nd degree tear','3rd degree tear','4th degree tear','Not applicable (CS)']],['amtsl','Uterotonic / AMTSL'],['baby','Baby care (BF in 1 h, vit K, TEO, BCG / OPV 0)','text','','w'],['comp','Complications','text','','w']],def:()=>({dt:nowDT(),mode:'SVD',out:'Live birth'})},
+chemo:{t:'Add a chemotherapy entry',req:'date',f:[['date','Date','date'],['cyc','Cycle no.'],['cday','Day of cycle'],['drugs','Drugs & doses given','text','','w'],['bsa','BSA m² / weight'],['checks','Pre-chemo checks (Hb, neutrophils, platelets, creatinine)','text','','w'],['prem','Pre-meds, hydration, antiemetics','text','','w'],['tox','Toxicities & grade','text','','w'],['next','Next cycle due','date']],def:()=>({date:today()})},
+nbmon:{t:'Add a newborn monitoring entry',req:'dt',f:[['dt','Date & time','datetime-local'],['wt','Weight (g)','number'],['temp','Temp °C','number'],['hr','Heart rate','number'],['rr','Resp rate','number'],['spo2','SpO₂ %','number'],['resp','Respiratory support','select',['Room air','Nasal prongs O₂','Face mask / head box','bCPAP','Ventilator']],['feed','Feeds','select',['','Breastfeeding','EBM by cup / NGT','Formula','IV fluids only','Mixed']],['vol','Total fluids mL/kg/day','number'],['gluc','Glucose mmol/L','number'],['tsb','TSB µmol/L','number'],['photo','Phototherapy','select',['None','Single','Double','Exchange transfusion']],['kmc','KMC hours','number'],['elim','Stool / urine'],['note','Notes','text','','w']],def:()=>({dt:nowDT(),resp:'Room air',photo:'None'})},
+ops:{t:'Add an operation / procedure',req:'proc',f:[['date','Date','date'],['proc','Procedure','text','','w'],['urg','Urgency','select',['Elective','Emergency']],['surg','Surgeon / team'],['an','Anaesthesia','select',['GA','Spinal','Epidural','Regional block','Local','Sedation']],['find','Findings','textarea','','w'],['ebl','Blood loss (mL)','number'],['drains','Drains, tubes, packs'],['comp','Intra-op complications'],['post','Post-op instructions','textarea','','w']],def:()=>({date:today(),urg:'Elective',an:'GA'})},
+neuro:{t:'Add neuro observations',req:'dt',f:[['dt','Date & time','datetime-local'],['e','Eyes (E 1–4)','number'],['v','Verbal (V 1–5)','number'],['m','Motor (M 1–6)','number'],['pl','Left pupil (mm, reactive?)'],['pr','Right pupil (mm, reactive?)'],['pow','Limb power (RU, LU, RL, LL /5)'],['note','Notes (seizures, CSF leak, ICP)','text','','w']],def:()=>({dt:nowDT()})},
+drains:{t:'Add a drain / tube output',req:'dt',f:[['dt','Date & time','datetime-local'],['drain','Drain / tube (e.g. right chest drain)'],['vol','Volume mL','number'],['char','Character','select',['','Serous','Serosanguinous','Frank blood','Pus','Bile','Urine','Feculent','Chyle','Air only']],['swing','Swinging (chest drain)','select',['','Yes','No']],['bubb','Bubbling (chest drain)','select',['','Yes','No']],['note','Notes']],def:()=>({dt:nowDT()})},
+wound:{t:'Add a wound / flap / limb check',req:'dt',f:[['dt','Date & time','datetime-local'],['site','Site'],['col','Colour'],['crt','Capillary refill'],['temp','Warmth'],['state','Wound state (clean, discharge, dehiscence, infection signs)','text','','w'],['dress','Dressing / plan','text','','w']],def:()=>({dt:nowDT()})},
+files:{t:'Upload images & findings',req:'cat',f:p=>[['date','Date','date'],['cat','Type','select',['X-ray','CT scan','MRI','Ultrasound','ECG','Echo','Wound / surgical site','Skin / rash','Lab report','Histology report','Partograph / chart','Clinical photo','Other']],['cap','Title (e.g. CXR PA, right leg wound)'],['link','Link to an imaging entry','select',[['','None'],...sortD(p.imaging,'date').map(i=>[i.id,`${fmtD(i.date)} · ${i.type} ${i.region||''}`])]],['find','Findings / your interpretation','textarea','','w']],def:()=>({date:today(),cat:'X-ray',link:ui.linkImg||''})},
+scales:{t:'Add a rating scale score',req:'scale',f:[['date','Date','date'],['scale','Scale','select',['PHQ-9','GAD-7','EPDS','MMSE','MoCA','AUDIT','CIWA-Ar','COWS','BPRS','PANSS','YMRS','HAM-D','Other']],['score','Score','number'],['note','Notes','text','','w']],def:()=>({date:today(),scale:'PHQ-9'})}
+};
+const fieldsOf=(k,p)=>typeof L[k].f==='function'?L[k].f(p):L[k].f;
+
+/* ---------- render helpers ---------- */
+function ctl(attr,v,t,o,ph){
+  if(t==='textarea')return `<textarea ${attr} rows="${ph==='big'?7:3}">${esc(v)}</textarea>`;
+  if(t==='select')return `<select ${attr}>${o.map(x=>{const [ov,ol]=Array.isArray(x)?x:[x,x];return `<option value="${esc(ov)}"${ov===v?' selected':''}>${esc(ol)}</option>`}).join('')}</select>`;
+  return `<input ${attr} type="${t||'text'}" value="${esc(v)}"${t==='number'?' inputmode="decimal" step="any"':''}${ph&&ph!=='big'?` placeholder="${esc(ph)}"`:''}>`;
+}
+const fld=(path,label,t,o,cls,ph)=>`<label class="fl ${cls||''}"><span>${esc(label)}</span>${ctl(`data-f="${path}"`,getP(P(),path)??'',t,o,ph)}</label>`;
+const chk=(path,label)=>`<label class="ck"><input type="checkbox" data-f="${path}"${getP(P(),path)?' checked':''}>${esc(label)}</label>`;
+const card=(title,inner,hint)=>`<div class="card"><h3>${title}</h3>${inner}${hint?`<p class="hint">${hint}</p>`:''}</div>`;
+const grid=s=>`<div class="grid">${s}</div>`;
+function form(k){
+  const d=L[k],p=P();const ed=ui.edit&&ui.edit.k===k?p[k].find(x=>x.id===ui.edit.id):null;const v=ed||d.def();
+  const extra=k==='rounds'?`<button class="btn" data-act="carry">Copy last plan</button><button class="btn" data-act="pullv">Insert latest vitals</button><button class="btn" data-act="pullr">Insert results from this date</button>`:'';
+  const up=k==='files'&&!ed?`<label class="fl w"><span>Images (take a photo or choose from gallery; several at once is fine)</span><input type="file" id="upf" accept="image/*" multiple></label>`:'';
+  return `<div class="card" data-form="${k}"><h3>${ed?'Edit entry':esc(d.t)}</h3><div class="grid">${fieldsOf(k,p).filter(f=>!(ed&&f[0]==='todo')).map(([n,l,t,o,c])=>`<label class="fl ${c||''}"><span>${esc(l)}</span>${ctl(`data-n="${n}"`,v[n]??'',t,o)}</label>`).join('')}${up}</div>
+  <div class="row"><button class="btn pri" data-act="save" data-k="${k}">${ed?'Save changes':'Add'}</button>${ed?`<button class="btn" data-act="cancel">Cancel</button>`:''}${extra}</div></div>`;
+}
+const acts=(k,id)=>`<span style="white-space:nowrap"><button class="mini" data-act="edit" data-k="${k}" data-id="${id}">Edit</button> <button class="mini del" data-act="del" data-k="${k}" data-id="${id}">Delete</button></span>`;
+const empty=t=>`<p class="empty">${t}</p>`;
+const newsPill=(p,v)=>{if(!useNews(p))return '';const n=v&&news(v);return n?`<span class="pill ${n.cls}">NEWS2 ${n.s}</span>`:''};
+function tbl(k,rows,cols){if(!rows.length)return empty('Nothing recorded yet.');
+  return `<div class="scroll"><table class="stack"><thead><tr>${cols.map(c=>`<th${c[2]?' class="n"':''}>${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>{const v=typeof c[1]==='function'?c[1](r):esc(r[c[1]]??'');const h=c[3]&&c[3](r);return `<td class="${c[2]?'n':''}${h?' hi':''}">${v}</td>`}).join('')}<td>${acts(k,r.id)}</td></tr>`).join('')}</tbody></table></div>`}
+const outR=(v,lo,hi)=>{v=num(v);return v!=null&&(v<lo||v>hi)};
+function markers(p){const m=mods(p),a=[];
+  if(m.has('obs')){const pd=pnDay(p),ga=gaFrom(p);if(pd!=null)a.push('Postnatal day '+pd);else if(ga!=null)a.push('GA '+gaTxt(ga))}
+  if(m.has('surg')){const d=pod(p);if(d!=null&&d>=0)a.push('POD '+d)}
+  if(m.has('nbu')){const n=nbAge(p);if(n!=null)a.push('Age '+n+' d')}
+  return a}
+
+/* ---------- alerts & investigations to consider ---------- */
+const tl=x=>String(x||'').toLowerCase();
+const hoursAgo=dt=>(Date.now()-new Date(String(dt).length<=10?dt+'T00:00':dt).getTime())/36e5;
+const POS=v=>/positive|\bpos\b|\+ve|reactive|detected|growth|seen|present/i.test(v)&&!/non[- ]?reactive|not detected|negative|no growth|not seen|absent|-ve|\bneg\b/i.test(v);
+function series(p,re,pre){return p.labs.filter(l=>re.test(String(l.test).trim())&&(!pre||pre.test(l.panel))&&!isNaN(parseFloat(l.val))).sort((a,b)=>a.dt<b.dt?-1:1).map(l=>({v:parseFloat(l.val),dt:l.dt}))}
+const lastS=(p,re,pre)=>{const s=series(p,re,pre);return s[s.length-1]};
+const ABX=/cillin|amoxi|augmentin|cef|ceph|penem|gentamicin|amikacin|vancomycin|erythromycin|azithro|clarithro|floxacin|cycline|metronidazole|flagyl|clindamycin|linezolid|co-?trimoxazole|septrin|nitrofurantoin|tazocin|chloramphenicol|benzylpen/i;
+const TESTS={fbc:['FBC',/haemoglobin|wbc|platelet|neutrophil|full blood/],uec:['UECs (urea, electrolytes, creatinine)',/creatinine|urea|potassium|sodium/],lft:['LFTs',/\| (alt|ast|alp|ggt|albumin|total bilirubin)/],crp:['CRP',/\bcrp\b/],bc:['Blood culture (before antibiotics)',/blood culture/],mal:['Malaria test (mRDT / BS for MPS)',/malaria|mps|mrdt/],ua:['Urinalysis',/urinalysis|leukocytes|nitrites|specific gravity|urine protein/],ucs:['Urine culture',/urine culture/],
+cxr:['Chest X-ray',/chest x-ray|cxr/],ecg:['ECG',/\becg\b/],echo:['Echocardiogram',/echocardiogram|\becho\b/],trop:['Troponin',/troponin/],bnp:['BNP',/bnp/],lip:['Lipid profile',/cholesterol|ldl|triglyceride/],rbs:['Blood glucose',/rbs|fbs|glucose/],a1c:['HbA1c',/hba1c/],ket:['Ketones (urine or blood)',/ketone/],gas:['Blood gas & lactate',/blood gas|lactate/],
+ctHead:['CT head',/(ct scan|mri)[^|]*(head|brain)/],usAbd:['Abdominal ultrasound',/ultrasound[^|]*abdom/],usObs:['Obstetric ultrasound',/obstetric ultrasound/],usRenal:['Renal / KUB ultrasound',/ultrasound[^|]*(renal|kidney|kub)/],axr:['Abdominal X-ray',/x-ray[^|]*abdom/],dop:['Doppler ultrasound',/doppler/],
+cxm:['Group & crossmatch',/group|crossmatch/],coag:['Coagulation (PT / INR, aPTT)',/\| (inr|pt|aptt)$|coagulation/],pe:['Pre-eclampsia panel & urine protein',/pre-eclampsia|urine protein|urine pcr/],anc:['ANC profile (blood group, Hb, HIV, VDRL, HBsAg)',/anc profile/],hiv:['HIV test',/hiv test/],cd4:['CD4 count',/cd4/],vl:['HIV viral load',/viral load/],crag:['Serum CrAg',/crag/],gx:['GeneXpert / sputum AFB',/genexpert|afb/],lp:['Lumbar puncture (CSF analysis)',/csf|lumbar puncture/],
+tsb:['Total serum bilirubin',/total serum bilirubin|tsb/],bgBaby:['Baby & mother blood groups, Coombs test',/baby blood group|coombs/],lipase:['Lipase / amylase',/lipase|amylase/],ca:['Calcium, magnesium, phosphate',/calcium|magnesium|phosphate/],mg:['Magnesium',/magnesium/],tft:['Thyroid function',/tsh|free t4/],uds:['Urine drug screen',/drug screen/],vdrl:['VDRL / RPR',/vdrl|rpr/],li:['Lithium level',/lithium/],inr:['INR',/\| inr$/],plt:['Platelet count',/platelet/],anaem:['Anaemia work-up (film, ferritin, retic)',/ferritin|blood film|reticulocyte/],upt:['Pregnancy test',/pregnancy test|β-hcg/],stool:['Stool occult blood',/occult/],histo:['Histology / biopsy',/histology|biopsy/]};
+const IMGK=new Set(['cxr','ecg','echo','ctHead','usAbd','usObs','usRenal','axr','dop','lp','histo']);
+const DXR=[[/pneumonia|lrti|chest infection/,'Pneumonia',['cxr','fbc','crp','uec','bc']],[/\btb\b|tuberculosis|\bptb\b/,'Tuberculosis',['gx','cxr','hiv','lft']],[/stroke|\bcva\b|hemipleg|hemipar/,'Stroke',['ctHead','rbs','ecg','lip','fbc','uec']],[/\bmi\b|\bacs\b|stemi|myocardial|chest pain|angina/,'Chest pain / ACS',['ecg','trop','lip','rbs','uec']],[/heart failure|\bccf\b|\bchf\b|cardiac failure|cardiomyopathy/,'Heart failure',['echo','ecg','cxr','bnp','uec']],
+[/\bdka\b|diabet|\bhhs\b|hyperglyc/,'Diabetes / hyperglycaemia',['rbs','a1c','ket','uec','ua']],[/\baki\b|kidney injury|\bckd\b|renal failure|kidney disease|uraemi/,'Kidney disease',['uec','ua','usRenal','fbc','ca']],[/anaemi|anemi/,'Anaemia',['fbc','anaem','stool']],[/sepsis|septic/,'Sepsis',['bc','gas','fbc','crp','uec','lft','ua']],[/meningit|encephalit/,'Meningitis / encephalitis',['lp','bc','rbs','fbc']],[/malaria/,'Malaria',['mal','fbc','rbs','uec']],[/\bhiv\b|\brvd\b|retroviral/,'HIV',['cd4','vl','crag','gx']],
+[/eclampsia|\bpih\b|gestational hypertension|hellp/,'Hypertensive disorder of pregnancy',['pe','fbc','lft','uec','usObs','coag']],[/\baph\b|antepartum haem|previa|praevia|abruption/,'Antepartum haemorrhage',['fbc','cxm','coag','usObs']],[/\bpph\b|postpartum haem/,'Postpartum haemorrhage',['fbc','cxm','coag']],[/ectopic|miscarriage|abortion/,'Early pregnancy bleeding',['upt','fbc','cxm','usObs']],[/jaundice|hyperbilirubin/,'Jaundice',['tsb','lft','fbc']],[/neonatal sepsis|\bnns\b/,'Neonatal sepsis',['bc','fbc','crp','rbs','lp']],
+[/burn/,'Burns',['fbc','uec','cxm']],[/head injury|\btbi\b|traumatic brain|subdural|extradural|intracranial|\bsdh\b|\bedh\b/,'Head injury / intracranial lesion',['ctHead','fbc','coag','cxm']],[/appendic|acute abdomen|peritonit|obstruction|perforat/,'Acute abdomen',['fbc','uec','usAbd','axr','lipase','cxm']],[/pancreatit/,'Pancreatitis',['lipase','lft','ca','usAbd','fbc','uec']],[/cholecyst|gallstone|cholang|obstructive jaundice/,'Biliary disease',['lft','usAbd','fbc','lipase']],[/gi bleed|ugib|haematemesis|hematemesis|melaena|melena/,'GI bleeding',['fbc','cxm','coag','uec']],
+[/\buti\b|pyelonephrit|urosepsis/,'Urinary tract infection',['ua','ucs','fbc','uec']],[/\bbph\b|prostat|retention/,'Prostate / urinary retention',['uec','ua','usRenal']],[/cancer|carcinoma|tumou?r|malignan|lymphoma|leuka?emia|sarcoma|blastoma/,'Malignancy',['fbc','uec','lft','histo']],[/thyro/,'Thyroid disease',['tft']],[/seizure|epilep|convuls/,'Seizures',['rbs','uec','ca']],
+[/psychos|schizo|bipolar|mania|depress|delirium|confusion/,'Mental state change (rule out organic causes)',['fbc','uec','lft','tft','rbs','hiv','vdrl','uds']],[/alcohol|withdrawal/,'Alcohol use',['lft','fbc','mg','rbs']],[/malnutrition|\bsam\b|kwashiorkor|marasmus/,'Severe malnutrition',['rbs','fbc','mal','hiv','ua','uec']],[/sickle|\bscd\b/,'Sickle cell disease',['fbc','anaem','uec','lft']],[/\bdvt\b|deep vein|pulmonary embol/,'Venous thromboembolism',['dop','coag','fbc','uec']]];
+function analyse(p){
+  const A=[],SG={},add=(lv,cat,msg)=>A.push({lv,cat,msg}),sug=(keys,why,lv='i')=>keys.forEach(k=>{if(!TESTS[k])return;const e=SG[k]=SG[k]||{why:[],lv:'i'};if(!e.why.includes(why))e.why.push(why);if(lv==='a')e.lv='a'});
+  const m=mods(p),pd=isPaed(p),am=ageM(p),neo=m.has('nbu')||(am!=null&&am<1),v=latestV(p),wt=wtKg(p),tdy=today(),meds=activeMeds(p),mt=meds.map(x=>tl(x.drug)).join(' | '),has=re=>re.test(mt);
+  setR(p);
+  /* vitals */
+  if(isIn(p)){if(!v)add('i','Vitals','No vitals recorded yet');else if(hoursAgo(v.dt)>24)add('a','Vitals',`Last vitals were ${fmtDT(v.dt)}, more than 24 hours ago`)}
+  if(v){const T=num(v.temp),HR=num(v.hr),SB=num(v.sbp),DB=num(v.dbp),SP=num(v.spo2),G=num(v.rbs),GC=num(v.gcs);
+    if(useNews(p)){const n=news(v);if(n){if(n.s>=7)add('r','Vitals',`NEWS2 ${n.s}: urgent senior or emergency review`);else if(n.s>=5)add('a','Vitals',`NEWS2 ${n.s}: urgent review by a clinician`);else if(n.cls==='n-lm')add('a','Vitals','One NEWS2 parameter scored 3: urgent ward review')}}
+    else{const nm={temp:'temp',hr:'pulse',rr:'resp rate',sbp:'systolic BP',spo2:'SpO₂'},out=Object.keys(nm).filter(k=>isHi(k,v[k]));if(out.length)add(out.length>=2?'r':'a','Vitals',`Outside the ${pd?'range for age':'usual range'}: ${out.map(k=>nm[k]+' '+v[k]).join(', ')}`)}
+    if(SP!=null&&SP<(neo?90:92)){add('r','Vitals',`SpO₂ ${SP}%: hypoxia, check airway and oxygen`);sug(['cxr','gas'],'Low oxygen saturation','a')}
+    if(T!=null&&T>=38){add('a','Vitals',`Fever ${T} °C`);sug(neo?['bc','fbc','crp','rbs']:['bc','fbc','crp','mal','ua'],'Fever of 38 °C or more','a')}
+    if(T!=null&&T<(neo?36.5:35.5))add('a','Vitals',`Low temperature ${T} °C${neo?': warm the baby, KMC, check glucose':''}`);
+    if(!pd){if(SB!=null&&SB<90)add('r','Vitals',`Systolic BP ${SB}: hypotension`);
+      if((SB!=null&&SB>=160)||(DB!=null&&DB>=110))add('r','Vitals',`BP ${v.sbp||'?'}/${v.dbp||'?'} is in the severe range${m.has('obs')?' for pregnancy: urgent treatment, consider MgSO₄':''}`);
+      else if(m.has('obs')&&((SB!=null&&SB>=140)||(DB!=null&&DB>=90)))add('a','Vitals',`BP ${v.sbp||'?'}/${v.dbp||'?'}: raised in pregnancy`);
+      if(m.has('obs')&&((SB!=null&&SB>=140)||(DB!=null&&DB>=90)))sug(['pe','fbc','lft','uec'],'Raised BP in pregnancy','a');
+      if(HR!=null&&HR>130)add('r','Vitals',`Pulse ${HR}: marked tachycardia`)}
+    if(G!=null&&G<(neo?2.6:4))add('r','Vitals',`Glucose ${G} mmol/L: hypoglycaemia, treat now`);
+    else if(G!=null&&G>=20){add('r','Vitals',`Glucose ${G} mmol/L: check ketones for DKA / HHS`);sug(['ket','gas','uec'],'Glucose 20 mmol/L or more','a')}
+    else if(G!=null&&G>11.1&&!neo){add('a','Vitals',`Glucose ${G} mmol/L: hyperglycaemia`);sug(['a1c','ket'],'Raised blood glucose')}
+    if((v.avpu&&v.avpu[0]!=='A')||(GC!=null&&GC<15))add(GC!=null&&GC<=8?'r':'a','Vitals',`Reduced consciousness${GC!=null?' (GCS '+GC+')':''}${GC!=null&&GC<=8?': protect the airway':''}`)}
+  if(wt){const y=addDays(tdy,-1);let u=0,hasU=false;p.vitals.forEach(x=>{if(String(x.dt).slice(0,10)===y&&num(x.urine)!=null){u+=+x.urine;hasU=true}});const r=u/wt/24;if(hasU&&r<(pd?1:0.5)){add('a','Fluids',`Urine output yesterday ${r.toFixed(2)} mL/kg/h (if it was a full 24 h collection)`);sug(['uec'],'Low urine output','a')}}
+  /* labs */
+  const K=lastS(p,/^(potassium|k\+?)$/i),Na=lastS(p,/^(sodium|na\+?)$/i),Hb=lastS(p,/^(haemoglobin|hemoglobin|hb)$/i),Pl=lastS(p,/^platelets?$/i),Ne=lastS(p,/^(neutrophils?|anc)$/i),Li=lastS(p,/^lithium$/i),INR=lastS(p,/^inr$/i),Lac=lastS(p,/^lactate$/i),PH=lastS(p,/^ph$/i,/gas/i),ALT=lastS(p,/^alt$/i);
+  if(K){if(K.v>=6){add('r','Labs',`Potassium ${K.v}: hyperkalaemia, get an ECG and treat urgently`);sug(['ecg'],'Hyperkalaemia','a')}else if(K.v>5.5)add('a','Labs',`Potassium ${K.v}: raised`);else if(K.v<3){add('r','Labs',`Potassium ${K.v}: severe hypokalaemia`);sug(['ecg','mg'],'Low potassium','a')}else if(K.v<3.5){add('a','Labs',`Potassium ${K.v}: low`);sug(['mg'],'Low potassium')}}
+  if(Na){if(Na.v<125||Na.v>155)add('r','Labs',`Sodium ${Na.v}: severe ${Na.v<125?'hypo':'hyper'}natraemia, correct slowly`);else if(Na.v<130||Na.v>150)add('a','Labs',`Sodium ${Na.v}: ${Na.v<130?'low':'high'}`)}
+  if(Hb&&!neo){if(Hb.v<7){add('r','Labs',`Haemoglobin ${Hb.v}: severe anaemia, consider transfusion`);sug(['cxm'],'Severe anaemia','a')}else if(Hb.v<10){add('a','Labs',`Haemoglobin ${Hb.v}: anaemia`);sug(['anaem'],'Anaemia on FBC')}}
+  if(Pl){if(Pl.v<50)add('r','Labs',`Platelets ${Pl.v}: bleeding risk, review anticoagulants and procedures`);else if(Pl.v<100)add('a','Labs',`Platelets ${Pl.v}: low${m.has('obs')?' (think of HELLP)':''}`)}
+  if(Ne){const T=v&&num(v.temp);if(Ne.v<1&&T!=null&&T>=38)add('r','Labs',`Neutrophils ${Ne.v} with fever: possible febrile neutropenia, cultures and IV antibiotics within 1 hour`);else if(Ne.v<0.5)add('r','Labs',`Neutrophils ${Ne.v}: severe neutropenia, neutropenic precautions`);else if(Ne.v<1)add('a','Labs',`Neutrophils ${Ne.v}: neutropenia`)}
+  const cr=series(p,/^creatinine$/i);if(cr.length>=2){const l=cr[cr.length-1],pr=cr.slice(0,-1).filter(x=>(new Date(l.dt)-new Date(x.dt))/36e5<=168);if(pr.length){const base=Math.min(...pr.map(x=>x.v)),b48=pr.filter(x=>(new Date(l.dt)-new Date(x.dt))/36e5<=48);if(l.v>=1.5*base||(b48.length&&l.v-Math.min(...b48.map(x=>x.v))>=26.5)){add('r','Labs',`Creatinine rose from ${base} to ${l.v}: possible AKI, review fluids, stop nephrotoxic drugs, adjust doses`);sug(['ua','usRenal'],'Rising creatinine')}}}
+  if(INR){if(INR.v>5)add('r','Labs',`INR ${INR.v}: high bleeding risk`);else if(INR.v>3||(INR.v>1.5&&!has(/warfarin/)))add('a','Labs',`INR ${INR.v}: raised`)}
+  if(Lac){if(Lac.v>=4)add('r','Labs',`Lactate ${Lac.v}: poor perfusion, escalate`);else if(Lac.v>2)add('a','Labs',`Lactate ${Lac.v}: raised`)}
+  if(PH){if(PH.v<7.3)add('r','Labs',`pH ${PH.v}: acidosis`);else if(PH.v>7.5)add('a','Labs',`pH ${PH.v}: alkalosis`)}
+  if(ALT&&ALT.v>168)add('a','Labs',`ALT ${ALT.v} (more than 3 times normal): check liver-toxic drugs (TB drugs, paracetamol, valproate)`);
+  if(Li&&Li.v>1.2)add('r','Labs',`Lithium ${Li.v}: toxic range, hold and check UECs`);
+  const txt=re=>latest(p.labs.filter(l=>re.test(l.test)));
+  const ml=txt(/malaria|mps|mrdt/i);if(ml&&POS(ml.val)&&!has(/artesunate|artemether|coartem|lumefantrine|quinine|dihydroartemisinin|\bal\b/))add('r','Medication','Malaria test positive but no antimalarial is charted');
+  const bcx=txt(/blood culture/i);if(bcx&&POS(bcx.val))add('a','Labs','Blood culture positive: check sensitivities against the current antibiotics');
+  const ucx=txt(/urine culture/i);if(ucx&&POS(ucx.val))add('a','Labs','Urine culture positive: check sensitivities');
+  const hv=txt(/^hiv test$/i);if(hv&&POS(hv.val)){sug(['cd4','vl','crag','gx'],'HIV positive');if(!has(/dolutegravir|tenofovir|\btld\b|efavirenz|lamivudine|zidovudine|abacavir|lopinavir|atazanavir|nevirapine|\barv|\bart\b|dtg/))add('a','Medication','HIV positive: confirm ART status, none on the chart')}
+  const gx=txt(/genexpert|afb/i);if(gx&&POS(gx.val)&&!has(/rifampicin|isoniazid|rhze|\brh\b|pyrazinamide|ethambutol/))add('r','Medication','GeneXpert / AFB positive but no TB treatment is charted');
+  const vd=txt(/vdrl|rpr/i);if(vd&&POS(vd.val))add('a','Labs','VDRL / RPR positive: treat and arrange partner treatment');
+  /* imaging */
+  p.imaging.forEach(i=>{if(i.status==='Reported')return;const d=dBetween(i.date,tdy);if(i.status==='Requested'){if(d>=2)add('a','Imaging',`${i.type}${i.region?' '+i.region:''} requested ${d} days ago and not done: chase it`)}else add('a','Imaging',`${i.type}${i.region?' '+i.region:''} done but no report entered: chase the report`)});
+  /* medication */
+  if(!p.demo.allergies)add('i','Medication','Allergy status not recorded');
+  if(allergyBad(p.demo.allergies)){const al=tl(p.demo.allergies),CL=[[/penicillin|amoxi|ampi/,/cillin|amoxi|augmentin|co-amox|tazocin|benzathine|benzylpen/],[/sulfa|sulpha|septrin|co-?trimox|bactrim/,/sulfa|sulpha|septrin|co-?trimox|bactrim|fansidar/],[/nsaid|ibuprofen|diclofenac|aspirin/,/ibuprofen|diclofenac|aspirin|naproxen|ketorolac|indomet|meloxicam|piroxicam|celecoxib/],[/ceph|cef/,/cef|ceph/]];
+    const stop=['none','known','allergy','allergies','drug','drugs','rash','food','reaction','severe','mild','itching','swelling'],toks=al.split(/[^a-z]+/).filter(w=>w.length>=4&&!stop.includes(w));
+    meds.forEach(md=>{const dn=tl(md.drug);if(CL.some(c=>c[0].test(al)&&c[1].test(dn))||toks.some(w=>dn.includes(w)))add('r','Medication',`${md.drug} is charted but the patient has a recorded allergy: ${p.demo.allergies}`);else if(/penicillin|amoxi/.test(al)&&/cef|ceph|penem/.test(dn))add('a','Medication',`${md.drug} with a penicillin allergy: check the type of reaction`)})}
+  const nm={};meds.forEach(md=>{const k=tl(md.drug).split(/[\s(]+/)[0];if(k)nm[k]=(nm[k]||0)+1});Object.keys(nm).filter(k=>nm[k]>1).forEach(k=>add('a','Medication',`${k} appears ${nm[k]} times on the active chart: check for duplication`));
+  meds.forEach(md=>{const d=medDay(md)||0,dn=tl(md.drug);if(ABX.test(dn)){if(d>7)add('a','Medication',`${md.drug} on day ${d}: review the duration and culture results`);else if(/^IV/.test(md.route||'')&&d>=3)add('i','Medication',`${md.drug} IV on day ${d}: review for a switch to oral`)}if(md.mgkg&&!wt)add('a','Medication',`${md.drug} is dosed per kg but no weight is recorded`)});
+  const rec=(k,h)=>p.labs.some(l=>TESTS[k][1].test(tl(l.panel+' | '+l.test))&&hoursAgo(l.dt)<=h);
+  [[/gentamicin|amikacin|vancomycin|amphotericin|colistin/,['uec'],72,'Nephrotoxic drug: monitor creatinine (and drug levels if available)'],[/ibuprofen|diclofenac|ketorolac|naproxen|tenofovir|aciclovir|acyclovir/,['uec'],168,'Drug that can affect the kidneys'],[/warfarin/,['inr'],72,'On warfarin: INR monitoring'],[/heparin|enoxaparin|clexane/,['plt'],168,'On heparin: platelet monitoring'],[/lithium/,['li','uec','tft'],168,'On lithium: level, kidney and thyroid monitoring'],[/clozapine/,['fbc'],168,'On clozapine: neutrophil monitoring'],[/valpro|epilim/,['lft'],720,'On valproate: liver function'],[/carbamazepine|tegretol/,['uec','fbc'],720,'On carbamazepine: sodium and FBC'],[/rifampicin|isoniazid|rhze|pyrazinamide/,['lft'],720,'On TB drugs: baseline LFTs'],[/methotrexate|cisplatin|carboplatin|cyclophosphamide|doxorubicin|vincristine|paclitaxel|fluorouracil|5-fu|imatinib|cytarabine/,['fbc','uec','lft'],96,'Chemotherapy: counts and organ function before each cycle'],[/furosemide|lasix|spironolactone|hydrochlorothiazide|mannitol/,['uec'],72,'On a diuretic: electrolytes']].forEach(([re,ks,h,why])=>{if(has(re)&&!rec(ks[0],h))sug(ks,why,'a')});
+  if(has(/insulin/)&&!p.vitals.some(x=>num(x.rbs)!=null&&hoursAgo(x.dt)<=12))add('a','Medication','On insulin: no blood glucose recorded in the last 12 hours');
+  if(has(/isoniazid|rhze|\brh\b/)&&!has(/pyridoxine|vitamin b6/))add('a','Medication','Isoniazid without pyridoxine on the chart');
+  if(has(/warfarin/)&&INR&&INR.v>3)add('r','Medication',`On warfarin with INR ${INR.v}`);
+  if(has(/heparin|enoxaparin|clexane/)&&Pl&&Pl.v<100)add('r','Medication',`On heparin with platelets ${Pl.v}: think of HIT and bleeding risk`);
+  if(has(/clozapine/)&&Ne&&Ne.v<1.5)add('r','Medication',`On clozapine with neutrophils ${Ne.v}`);
+  if(has(/magnesium|mgso4/))add('i','Medication','On MgSO₄: check patellar reflexes, respiratory rate and urine output before each dose; keep calcium gluconate at the bedside');
+  if(has(/oxytocin|pitocin/))add('i','Medication','On oxytocin: monitor contractions and fetal heart closely');
+  /* tasks, consults, devices */
+  const od=openTasks(p).filter(t=>t.due&&t.due<tdy);od.slice(0,3).forEach(t=>add('a','Tasks',`Overdue since ${fmtD(t.due)}: ${t.task}`));if(od.length>3)add('a','Tasks',`${od.length-3} more overdue tasks`);
+  p.consults.filter(c=>!c.resp&&dBetween(c.date,tdy)>=2).forEach(c=>add('i','Consults',`${c.spec} consult requested ${dBetween(c.date,tdy)} days ago, no response recorded`));
+  p.devices.filter(x=>!x.rem&&x.ins).forEach(x=>{const d=dBetween(x.ins,tdy)+1;if(/cannula/i.test(x.dev)&&d>3)add('a','Lines',`Peripheral cannula on day ${d}: review the site and need`);else if(/catheter|central/i.test(x.dev)&&d>=3)add('i','Lines',`${x.dev} on day ${d}: review whether it is still needed`)});
+  /* obstetrics */
+  if(m.has('obs')){const mn=latest(p.mon);if(mn){if(outR(mn.fhr,110,160))add('r','Obstetric',`Fetal heart ${mn.fhr}/min at ${fmtDT(mn.dt)}: abnormal`);if(/^[MB]/.test(mn.liq||''))add('a','Obstetric',`Liquor ${mn.liq.slice(4)}`);if(num(mn.contr)>5)add('a','Obstetric',`${mn.contr} contractions in 10 min: possible tachysystole`)}
+    const pts=[...p.mon].filter(x=>x.dt&&num(x.cx)!=null).sort((a,b)=>a.dt<b.dt?-1:1),ai=pts.findIndex(x=>+x.cx>=4);if(ai>-1&&pts.length>ai+1){const h=x=>new Date(x.dt).getTime()/36e5,l=pts[pts.length-1],exp=+pts[ai].cx+(h(l)-h(pts[ai]));if(+l.cx<10){if(+l.cx<exp-4)add('r','Obstetric',`Cervix ${l.cx} cm: past the action line, senior review`);else if(+l.cx<exp)add('a','Obstetric',`Cervix ${l.cx} cm: right of the alert line`)}}
+    const dl=lastDeliv(p);if(dl&&num(dl.ebl)>=500){add('a','Obstetric',`Blood loss ${dl.ebl} mL at delivery: watch for PPH`);sug(['fbc'],'Blood loss of 500 mL or more','a')}
+    if(dl&&/neg|-ve|-$/i.test(p.obs.bg||''))add('i','Obstetric','Mother Rh negative: check baby blood group and give anti-D if indicated');
+    if(!p.obs.bg&&!p.obs.hiv&&!p.obs.vdrl)sug(['anc'],'Pregnancy: ANC profile not on record')}
+  /* newborn */
+  if(m.has('nbu')){const n=latest(p.nbmon),bw=num(p.nb.bwt);if(n){if(bw&&num(n.wt)&&(bw-n.wt)/bw>0.1)add('a','Newborn',`Weight ${n.wt} g is more than 10% below birth weight`);if(num(n.gluc)!=null&&n.gluc<2.6)add('r','Newborn',`Glucose ${n.gluc}: neonatal hypoglycaemia`);if(outR(n.temp,36.5,37.5))add('a','Newborn',`Temperature ${n.temp} °C`);if(num(n.spo2)!=null&&n.spo2<90)add('r','Newborn',`SpO₂ ${n.spo2}%`)}
+    const ts=p.nbmon.filter(x=>num(x.tsb)!=null).sort((a,b)=>a.dt<b.dt?-1:1);if(ts.length>=2&&+ts[ts.length-1].tsb>+ts[ts.length-2].tsb)add('a','Newborn',`TSB rising (${ts[ts.length-2].tsb} → ${ts[ts.length-1].tsb}): plot on the phototherapy chart`);
+    if(n&&n.photo&&n.photo!=='None'&&!p.nbmon.some(x=>num(x.tsb)!=null&&hoursAgo(x.dt)<=24)&&!rec('tsb',24))sug(['tsb'],'On phototherapy, no TSB in 24 h','a');
+    if(POS(p.nb.mhiv||''))add('i','Newborn','Mother HIV positive: infant prophylaxis and PCR testing as per protocol');
+    if(POS(p.nb.mvdrl||''))add('a','Newborn','Mother VDRL positive: evaluate and treat the baby for congenital syphilis');
+    if(/\bo\b|o\s*(pos|neg|\+|-)|neg|-ve/i.test(p.nb.mbg||''))sug(['bgBaby','tsb'],'Mother blood group O or Rh negative')}
+  /* neuro, drains */
+  if(m.has('neuro')){const nr=[...p.neuro].filter(x=>x.dt).sort((a,b)=>a.dt<b.dt?-1:1).map(x=>(+x.e||0)+(+x.v||0)+(+x.m||0));const g=nr[nr.length-1];if(g){if(g<=8)add('r','Neuro',`GCS ${g}: protect the airway, urgent review`);if(nr.length>1&&nr[nr.length-2]-g>=2)add('r','Neuro',`GCS fell from ${nr[nr.length-2]} to ${g}: urgent review / CT`)}}
+  const dlast={};[...p.drains].filter(x=>x.dt).sort((a,b)=>a.dt<b.dt?-1:1).forEach(x=>dlast[x.drain||'Drain']=x);Object.values(dlast).forEach(x=>{if(/Frank|Feculent|Bile/.test(x.char||''))add(x.char==='Bile'?'a':'r','Drains',`${x.drain||'Drain'}: ${x.char.toLowerCase()} output`);if(x.swing==='No')add('a','Drains',`${x.drain||'Chest drain'} not swinging: check for blockage or kinking`)});
+  /* psychiatry */
+  if(m.has('psych')){if(p.ps.rs==='High'&&!/Close|Constant/.test(p.ps.obsl||''))add('r','Psychiatry','High self-harm risk without close or constant observation');if(p.ps.ro==='High')add('a','Psychiatry','High risk of harm to others: review the observation level and safety plan');sug(['fbc','uec','lft','tft','rbs','hiv','vdrl','uds'],'Baseline screen on psychiatric admission')}
+  /* oncology, surgery, paeds */
+  if(m.has('onc')){const ch=latest(p.chemo,'date');if(ch&&ch.next&&dBetween(tdy,ch.next)<=2&&!rec('fbc',96))sug(['fbc','uec','lft'],'Next chemotherapy cycle due '+fmtD(ch.next),'a')}
+  if(m.has('surg')&&isIn(p)){const o=lastOp(p),booked=o&&o.date>=tdy;if(booked||!o){sug(['fbc','uec','cxm','rbs'],booked?'Pre-operative work-up':'Surgical admission: work-up');if(am!=null&&am>=480)sug(['ecg'],'Pre-operative, age 40 or over')}if(booked&&p.sx.consent!=='Signed'&&p.sx.consent!=='Not required')add('a','Surgery',`Operation booked ${fmtD(o.date)}: consent not marked as signed`)}
+  if(pd&&!wt)add('a','Paediatrics','No weight recorded: needed for drug doses and fluids');
+  if(/SAM/.test(p.pd.nutr||''))sug(['rbs','fbc','mal','hiv','ua','uec'],'Severe acute malnutrition');
+  if(m.has('ed')&&/Red|Orange/.test(p.sx.triage||'')&&!p.sx.dispo)add('a','Emergency',`${p.sx.triage} patient without a disposition recorded`);
+  /* diagnosis-led and baseline */
+  const dx=tl([p.demo.dx,p.demo.ddx,p.hx.cc,p.exam.imp].join(' '));DXR.forEach(([re,why,ks])=>{if(re.test(dx))sug(ks,why)});
+  if(isIn(p)&&!neo&&!m.has('psych'))sug(['fbc','uec'],'Baseline bloods on admission');
+  /* drop what is already on record */
+  const done=[...p.labs.map(l=>({s:tl(l.panel+' | '+l.test),dt:l.dt})),...p.imaging.map(i=>({s:tl(i.type+' '+(i.region||'')),dt:i.date})),...p.files.map(f=>({s:tl(f.cat+' '+(f.cap||'')),dt:f.date}))];
+  const sugs=Object.entries(SG).filter(([k,e])=>!done.some(d=>TESTS[k][1].test(d.s)&&(e.lv!=='a'||hoursAgo(d.dt)<=72))).map(([k,e])=>({k,name:TESTS[k][0],why:e.why,lv:e.lv})).sort((a,b)=>(a.lv==='a'?0:1)-(b.lv==='a'?0:1));
+  const ord={r:0,a:1,i:2};A.sort((a,b)=>ord[a.lv]-ord[b.lv]);
+  return{al:A,sug:sugs,r:A.filter(x=>x.lv==='r').length,a:A.filter(x=>x.lv==='a').length}}
+function alertPills(p){const z=analyse(p);return (z.r?`<span class="pill r">${z.r} urgent</span>`:'')+(z.a?`<span class="pill a">${z.a} to review</span>`:'')+(z.sug.some(s=>s.lv==='a')?`<span class="pill">tests to consider</span>`:'')}
+function alertsCard(p){const z=analyse(p),grp=(lv,t)=>{const xs=z.al.filter(x=>x.lv===lv);return xs.length?`<h4 class="ah ${lv}">${t} (${xs.length})</h4>${xs.map(x=>`<div class="alr ${lv}"><span class="pill m">${esc(x.cat)}</span> ${esc(x.msg)}</div>`).join('')}`:''};
+  return `<section class="card wide"><h3>Alerts & suggestions</h3>${z.al.length||z.sug.length?'':'<p class="empty">No alerts from the data entered so far.</p>'}${grp('r','Needs attention now')}${grp('a','Review today')}${grp('i','For information')}
+  ${z.sug.length?`<h4 class="ah s">Investigations to consider (${z.sug.length})</h4>${z.sug.map(s=>`<div class="alr s${s.lv==='a'?' a':''}"><div style="flex:1"><strong>${esc(s.name)}</strong><br><small class="note">Why: ${esc(s.why.join('; '))}</small></div><button class="mini" data-act="sugtask" data-n="${esc(s.name)}" data-w="${esc(s.why.join('; '))}" data-c="${IMGK.has(s.k)?'Imaging':'Lab'}">+ Task</button></div>`).join('')}`:''}
+  <p class="hint">These prompts come from the data you entered and common published thresholds, and they leave out anything already on record. They do not replace clinical judgement: discuss with your team before ordering or acting.</p></section>`}
+
+/* ---------- patient list ---------- */
+function fillFilters(){$('#frot').innerHTML=`<option value="all">All rotations</option>`+Object.keys(ROT).map(r=>`<option${r===ui.frot?' selected':''}>${esc(r)}</option>`).join('');
+  $('#funitbox').hidden=ui.frot==='all';if(ui.frot!=='all')$('#funit').innerHTML=`<option value="all">All units in ${esc(ui.frot)}</option>`+ROT[ui.frot].map(u=>`<option${u===ui.funit?' selected':''}>${esc(u)}</option>`).join('')}
+function renderList(){
+  const q=ui.q.toLowerCase();
+  const ps=Object.values(S.patients).filter(p=>ui.filter==='all'||(ui.filter==='current'?isIn(p):ui.filter==='alert'?isIn(p)&&(()=>{const z=analyse(p);return z.r+z.a>0})():!isIn(p)))
+    .filter(p=>ui.frot==='all'||(p.demo.rot===ui.frot&&(ui.funit==='all'||p.demo.unit===ui.funit)))
+    .filter(p=>!q||[p.demo.name,p.demo.bed,p.demo.ward,p.demo.ipno,p.demo.dx,p.demo.unit].join(' ').toLowerCase().includes(q))
+    .sort((a,b)=>String(a.demo.unit||'').localeCompare(String(b.demo.unit||''))||String(a.demo.bed||'').localeCompare(String(b.demo.bed||''),undefined,{numeric:true}));
+  const total=Object.keys(S.patients).length;
+  $('#plist').innerHTML=ps.length?ps.map(p=>{const d=p.demo,day=dayOfAdm(p),lv=latestV(p),ot=openTasks(p).length;setR(p);
+    return `<button class="pc${p.id===ui.cur?' on':''}" data-act="open" data-id="${p.id}"><div class="l1"><span>${esc([d.unit||d.ward,d.bed&&'Bed '+d.bed].filter(Boolean).join(' · ')||'No unit set')}</span><span>${day?'Day '+day:''}</span></div>
+    <div class="nm">${esc(d.name||'Unnamed patient')}</div><div class="dx">${esc([d.age&&d.age+(/^\d+$/.test(d.age)?' y':''),d.sex,one(d.dx)].filter(Boolean).join(' · ')||'No diagnosis yet')}</div>
+    <div class="l3">${d.status==='Critical'?'<span class="pill r">Critical</span>':''}${!isIn(p)?`<span class="pill m">${esc(d.status)}</span>`:''}${markers(p).map(x=>`<span class="pill">${esc(x)}</span>`).join('')}${newsPill(p,lv)}${alertPills(p)}${ot?`<span class="pill m">${ot} task${ot>1?'s':''}</span>`:''}${allergyBad(d.allergies)?'<span class="pill r">Allergy</span>':''}</div></button>`}).join('')
+    :`<div class="card"><p style="margin:0 0 10px">${total?'No patients match this view.':'No patients yet. Choose your rotation above, then add your first patient.'}</p><button class="btn pri" data-act="new">+ New patient</button></div>`;
+  setR(P());
+}
+
+/* ---------- main ---------- */
+function tabsOf(p){const m=mods(p),t=[['overview','Overview'],['history','History'],['exam','Examination']];
+  for(const k of ['obs','gyn','nbu','onc','ed','surg','psych'])if(m.has(k))t.push([k,MODTAB[k],1]);
+  t.push(['vitals','Vitals & fluids'],['labs','Labs & imaging'],['meds','Medications'],['rounds','Daily rounds & plan'],['more','Tasks, problems & care']);return t}
+function render(){
+  if(!booted)return;fillFilters();
+  $('#app').classList.toggle('has',!!P());
+  renderList();
+  const p=P();
+  if(!p){$('#main').innerHTML=`<div class="card welcome"><svg width="120" height="90" viewBox="0 0 120 90" aria-hidden="true"><rect x="14" y="10" width="92" height="74" rx="8" fill="var(--soft)" stroke="var(--pri)" stroke-width="2"/><rect x="44" y="4" width="32" height="12" rx="4" fill="var(--pri)"/><path d="M26 54h16l7-18 10 30 7-14h28" fill="none" stroke="var(--pri)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>Your ward patients, one folder each</h2><p>Pick your rotation and unit on the left, then add a patient. Each patient gets the full clerking (history, examination), daily vitals, labs and imaging, medications with day counts, daily ward rounds with plans, and tasks.</p><p>Sections for the unit switch on by themselves: partograph and deliveries in Obstetrics, staging and chemo cycles in Oncology, weights and phototherapy in NBU, operations, drains and post-op day in Surgery, primary survey in Emergency, MSE and risk in Psychiatry.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="new">+ New patient</button></div></div>`;return}
+  setR(p);
+  if(!tabsOf(p).some(t=>t[0]===ui.tab))ui.tab='overview';
+  $('#main').innerHTML=`<div class="strip" id="strip"></div><nav class="tabs" id="tabs"></nav><div id="tab"></div>`;
+  renderStrip();renderTabs();renderTab();
+}
+function renderStrip(){const p=P(),el=$('#strip');if(!p||!el)return;const d=p.demo,day=dayOfAdm(p);
+  el.innerHTML=`<div style="display:flex;gap:12px;align-items:flex-start"><button class="btn back" data-act="back" aria-label="Back to patient list">←</button><div><h2>${esc(d.name||'Unnamed patient')}</h2><div class="meta">${esc([d.age&&d.age+(/^\d+$/.test(d.age)?' years':''),d.sex,d.ipno&&'IP '+d.ipno,d.unit,[d.ward,d.bed&&'Bed '+d.bed].filter(Boolean).join(' · ')].filter(Boolean).join('  ·  ')||'Fill in biodata under History')}</div>
+  <div class="row" style="margin-top:6px"><span class="pill ${d.status==='Critical'?'r':isIn(p)?'g':'m'}">${esc(d.status||'Admitted')}</span>${markers(p).map(x=>`<span class="pill">${esc(x)}</span>`).join('')}${allergyBad(d.allergies)?`<span class="pill r">Allergy: ${esc(d.allergies)}</span>`:''}${alertPills(p)}</div></div></div>
+  <div class="daybox">${day?`<b>Day ${day}</b><span>of admission · admitted ${esc(fmtD(d.doa))}</span>`:'<span>Set date of admission</span>'}</div>`}
+function renderTabs(){const p=P();if(!p)return;$('#tabs').innerHTML=tabsOf(p).map(([k,l,m])=>`<button class="${ui.tab===k?'on':''}${m?' mod':''}" data-act="tab" data-t="${k}">${l}</button>`).join('')}
+let ro=null;
+function renderTab(){const p=P();if(!p)return;setR(p);$('#tab').innerHTML=V[ui.tab](p);
+  if(ro){ro.disconnect();ro=null}const ss=$$('#tab svg[data-ch]');if(ss.length){ro=new ResizeObserver(drawAll);ss.forEach(s=>ro.observe(s))}}
+
+/* ---------- section definitions ---------- */
+const ROS=[['general','General (fever, weight loss, fatigue, night sweats, appetite)'],['cvs','Cardiovascular (chest pain, palpitations, orthopnoea, PND, oedema)'],['resp','Respiratory (cough, sputum, haemoptysis, breathlessness, wheeze)'],['git','Gastrointestinal (nausea, vomiting, abdominal pain, bowel habit, bleeding)'],['gut','Genitourinary (frequency, dysuria, haematuria, discharge)'],['cns','Nervous system (headache, seizures, weakness, numbness, vision)'],['msk','Musculoskeletal (joint pain, swelling, stiffness)'],['skin','Skin (rashes, itching, ulcers)'],['endo','Endocrine (polyuria, polydipsia, heat / cold intolerance)'],['haem','Haematological (bruising, bleeding, lymph node swelling)'],['ent','ENT & eyes'],['psych','Psychiatric (mood, sleep)']];
+const GEN=[['pallor','Pallor'],['jaundice','Jaundice'],['cyanosis','Cyanosis'],['clubbing','Finger clubbing'],['lymph','Lymphadenopathy'],['oedema','Oedema'],['dehyd','Dehydration']];
+const SYS=[['cvs','Cardiovascular system'],['resp','Respiratory system'],['abd','Abdomen'],['cns','Central nervous system'],['msk','Musculoskeletal'],['skin','Skin'],['ent','ENT, eyes & oral cavity'],['breast','Breasts'],['gen','External genitalia & PR']];
+const KEPI=['BCG','OPV 0','OPV 1','OPV 2','OPV 3','Penta 1','Penta 2','Penta 3','PCV 1','PCV 2','PCV 3','Rota 1','Rota 2','IPV','Measles-Rubella 1','Measles-Rubella 2','Vitamin A','Malaria vaccine'];
+const RISK=['','Low','Moderate','High'];
+function calcs(p){const m=mods(p),w=wtKg(p),h=htCm(p),o=[];
+  if(w&&h&&!isPaed(p)){const b=w/((h/100)**2);o.push(`BMI <b>${b.toFixed(1)}</b> kg/m² (${b<18.5?'underweight':b<25?'normal':b<30?'overweight':'obese'})`)}
+  if(w&&h&&(m.has('onc')||isPaed(p)))o.push(`BSA (Mosteller) <b>${Math.sqrt(w*h/3600).toFixed(2)}</b> m²`);
+  if(w&&isPaed(p)&&!m.has('nbu')){const f=maint(w);o.push(`Maintenance fluids (Holliday-Segar) <b>${f.ml} mL/day</b> ≈ ${f.hr} mL/h for ${w} kg`)}
+  if(m.has('nbu')&&w){const a=nbAge(p);if(a!=null){const f=nbFluids(p,a,w);o.push(`Newborn fluids, day ${Math.min(a,4)+1} rate ${f.r} mL/kg/day: <b>${f.tot} mL/day</b> ≈ ${f.hr} mL/h or ${f.feed} mL every 3 h (${w} kg)`)}}
+  if(m.has('burns')&&w&&num(p.sx.tbsa)){const t=4*w*p.sx.tbsa;o.push(`Parkland: <b>${Math.round(t)} mL</b> crystalloid in 24 h from time of burn, ${Math.round(t/2)} mL in first 8 h, ${Math.round(t/2)} mL over next 16 h${isPaed(p)?' plus maintenance fluids':''}`)}
+  if(m.has('obs')){const e=eddOf(p),g=gaFrom(p);if(e)o.push(`EDD <b>${esc(fmtD(e))}</b>${g!=null&&!lastDeliv(p)?' · GA today <b>'+gaTxt(g)+'</b>':''}`)}
+  return o}
+const calcBox=p=>{const c=calcs(p);return c.length?`<div class="calc">${c.join('<br>')}<br><small class="note">Check every calculation against your unit's protocol before acting on it.</small></div>`:''};
+function moduleCards(p){const m=mods(p),c=[];
+  if(m.has('obs')){const dl=lastDeliv(p),mn=latest(p.mon);c.push(card('Obstetric',`<div class="li"><span>Gravida / para</span><b>${esc([p.obs.g&&'G'+p.obs.g,p.obs.para&&'P'+p.obs.para].filter(Boolean).join(' ')||'–')}</b></div>
+    ${dl?`<div class="li"><span>Delivered ${esc(fmtDT(dl.dt))}</span><b>${esc(dl.mode)}</b></div><div class="li"><span>Baby</span><span>${esc([dl.out,dl.sex,dl.bwt&&dl.bwt+' g',dl.ap5&&'APGAR '+(dl.ap1||'?')+'/'+dl.ap5].filter(Boolean).join(' · '))}</span></div><div class="li"><span>Postnatal day</span><b>${pnDay(p)}</b></div>`:`<div class="li"><span>Gestation today</span><b>${gaTxt(gaFrom(p))||'Add LMP or scan EDD'}</b></div>`}
+    ${mn?`<div class="li"><span>Last monitoring ${esc(fmtDT(mn.dt))}</span><span class="${outR(mn.fhr,110,160)?'hi':''}">${esc([mn.fhr&&'FHR '+mn.fhr,mn.cx&&'Cx '+mn.cx+' cm',mn.bp&&'BP '+mn.bp].filter(Boolean).join(' · '))}</span></div>`:''}
+    ${p.obs.risk?`<p class="note pre" style="margin:8px 0 0">Risk: ${esc(p.obs.risk)}</p>`:''}`))}
+  if(m.has('nbu')){const n=latest(p.nbmon),a=nbAge(p),bw=num(p.nb.bwt),cw=n&&num(n.wt);c.push(card('Newborn',`<div class="li"><span>Age</span><b>${a!=null?a+' days':'Add birth date'}</b></div><div class="li"><span>GA at birth / corrected</span><b>${esc(p.nb.ga||'–')}${p.nb.ga&&a!=null?' → '+gaTxt(Math.round(+p.nb.ga*7+a)):''}</b></div>
+    <div class="li"><span>Birth weight / now</span><b>${bw?bw+' g':'–'} / ${cw?cw+' g':'–'}${bw&&cw?` <small class="${(cw-bw)/bw< -0.1?'hi':''}">(${((cw-bw)/bw*100).toFixed(1)}%)</small>`:''}</b></div>
+    ${n?`<div class="li"><span>Latest ${esc(fmtDT(n.dt))}</span><span>${esc([n.resp,n.photo!=='None'&&'Photo: '+n.photo,n.tsb&&'TSB '+n.tsb,n.feed].filter(Boolean).join(' · '))}</span></div>`:''}`))}
+  if(m.has('surg')){const o=lastOp(p),d=pod(p);c.push(card('Surgery',o?`<div class="li"><span>${esc(o.proc)}</span><b>${d!=null&&d>=0?'POD '+d:'Booked '+esc(fmtD(o.date))}</b></div><div class="li"><span>Date · anaesthesia</span><span>${esc(fmtD(o.date))} · ${esc(o.an||'')}</span></div>`:empty('No operation recorded yet.')+(p.sx.asa?`<div class="li"><span>ASA</span><b>${esc(p.sx.asa)}</b></div>`:'')))}
+  if(m.has('ed'))c.push(card('Emergency',`<div class="li"><span>Triage</span><b class="${/Red|Orange/.test(p.sx.triage||'')?'hi':''}">${esc(p.sx.triage||'–')}</b></div><div class="li"><span>Disposition</span><span>${esc(p.sx.dispo||'–')}</span></div>`));
+  if(m.has('onc')){const ch=latest(p.chemo,'date'),ne=latest(p.labs.filter(l=>l.test==='Neutrophils'));c.push(card('Oncology',`<div class="li"><span>Diagnosis / stage</span><b>${esc([p.onc.primary,p.onc.stage].filter(Boolean).join(' · ')||'–')}</b></div><div class="li"><span>Protocol</span><span>${esc(p.onc.protocol||'–')}</span></div>
+    ${ch?`<div class="li"><span>Last chemo ${esc(fmtD(ch.date))}</span><span>Cycle ${esc(ch.cyc||'?')} ${ch.next?'· next '+esc(fmtD(ch.next)):''}</span></div>`:''}${ne&&num(ne.val)!=null&&+ne.val<1?`<div class="warn">Neutrophils ${esc(ne.val)} on ${esc(fmtD(ne.dt))}: check neutropenic precautions and fever plan</div>`:''}`))}
+  if(m.has('psych')){const sc=latest(p.scales,'date');c.push(card('Psychiatry',`<div class="li"><span>Legal status</span><b>${esc(p.ps.legal||'–')}</b></div><div class="li"><span>Observation level</span><b>${esc(p.ps.obsl||'–')}</b></div>
+    <div class="row" style="margin-top:6px">${[['Self-harm',p.ps.rs],['Others',p.ps.ro],['Self-neglect',p.ps.rn],['Absconding',p.ps.ra]].map(([l,v])=>`<span class="pill ${v==='High'?'r':v==='Moderate'?'a':v==='Low'?'g':'m'}">${l}: ${esc(v||'?')}</span>`).join('')}</div>
+    ${sc?`<div class="li"><span>${esc(sc.scale)} ${esc(fmtD(sc.date))}</span><b>${esc(sc.score)} <small>${esc(interp(sc.scale,sc.score))}</small></b></div>`:''}`))}
+  if(m.has('neuro')){const n=latest(p.neuro);if(n){const g=(+n.e||0)+(+n.v||0)+(+n.m||0);c.push(card('Neuro obs',`<div class="li"><span>${esc(fmtDT(n.dt))}</span><b class="${g&&g<=8?'hi':''}">GCS ${g||'–'}</b></div><div class="li"><span>Pupils L / R</span><span>${esc(n.pl||'–')} / ${esc(n.pr||'–')}</span></div>`))}}
+  return c.join('')}
+
+/* ---------- tab views ---------- */
+const V={
+overview(p){
+  const d=p.demo,lv=latestV(p),n=lv&&useNews(p)&&news(lv),am=activeMeds(p),ab=abnLabs(p),ot=openTasks(p),pr=p.problems.filter(x=>x.st!=='Resolved'),dv=p.devices.filter(x=>!x.rem),pend=p.imaging.filter(i=>i.status!=='Reported'),lr=lastRound(p);
+  const kv=(k,l,v,u)=>`<div class="${isHi(k,v)?'bad':''}"><span>${l}</span><b>${v!=null&&v!==''?esc(v):'–'}</b>${u?` <small>${u}</small>`:''}</div>`;
+  const flags=lv?['temp','hr','rr','sbp','spo2'].filter(k=>isHi(k,lv[k])).length:0;
+  return `<div class="ov">
+  ${alertsCard(p)}
+  <section class="card"><h3>Diagnosis</h3><div class="pre" style="font-size:17px;font-weight:600">${esc(d.dx)||'<span class="empty">Add a working diagnosis under History</span>'}</div>${d.ddx?`<p class="note pre" style="margin:6px 0 0">DDx: ${esc(d.ddx)}</p>`:''}
+  <div class="alg ${allergyBad(d.allergies)?'r':''}">Allergies: ${esc(d.allergies||'not recorded')}</div>${calcBox(p)}</section>
+  <section class="card"><h3>Latest vitals ${lv?`<small class="note">· ${esc(fmtDT(lv.dt))}</small>`:''}</h3>${lv?`<div class="news" style="margin-bottom:12px">${useNews(p)?(n?`<b class="${n.cls}">${n.s}</b><div><strong>NEWS2 · ${n.risk}</strong><div class="note">${n.s>=7?'Urgent senior / emergency review':n.s>=5?'Urgent review by clinician':n.cls==='n-lm'?'A single parameter scored 3: urgent ward review':'Continue routine monitoring'}</div></div>`:'<div class="note">NEWS2 needs temp, pulse, RR, systolic BP and SpO₂</div>'):`<div class="note">${flags?`<strong class="hi">${flags} value${flags>1?'s':''} outside the usual range</strong><br>`:''}NEWS2 is not used in ${isPaed(p)?'children':'pregnancy'}. Values are flagged against ${isPaed(p)?'age-based':'adult'} ranges; use your unit's ${isPaed(p)?'PEWS':'MEOWS'} chart if it has one.</div>`}</div>
+  <div class="kv">${kv('temp','Temp',lv.temp,'°C')}${kv('hr','Pulse',lv.hr)}${kv('rr','RR',lv.rr)}<div class="${isHi('sbp',lv.sbp)||isHi('dbp',lv.dbp)?'bad':''}"><span>BP</span><b>${esc(lv.sbp||'–')}/${esc(lv.dbp||'–')}</b></div>${kv('spo2','SpO₂',lv.spo2,lv.o2==='On oxygen'?'O₂':'RA')}${kv('rbs','RBS',lv.rbs)}</div>`:empty('No vitals yet. Add them under Vitals & fluids.')}</section>
+  ${moduleCards(p)}
+  <section class="card"><h3>Active medications (${am.length})</h3>${am.length?am.map(m=>`<div class="li"><span><strong>${esc(m.drug)}</strong> ${esc([m.dose,m.route,m.freq].filter(Boolean).join(' '))}<br><small>${esc(m.ind||'')}</small></span><span class="pill">${medDay(m)?'Day '+medDay(m):''}</span></div>`).join(''):empty('None recorded.')}</section>
+  <section class="card"><h3>Abnormal results (latest of each test)</h3>${ab.length?ab.map(l=>`<div class="li"><span>${esc(l.test)} <small>${esc(fmtD(l.dt))}</small></span><span class="hi">${esc(l.val)} ${esc(l.unit)} <small>(${l.f})</small></span></div>`).join(''):empty('No abnormal flagged results.')}
+  ${pend.length?`<h3 style="margin-top:14px">Imaging / investigations pending</h3>${pend.map(i=>`<div class="li"><span>${esc(i.type)} ${esc(i.region||'')}</span><span class="pill a">${esc(i.status)}</span></div>`).join('')}`:''}</section>
+  <section class="card"><h3>Pending tasks (${ot.length})</h3>${ot.length?ot.map(taskRow).join(''):empty('Nothing pending.')}</section>
+  <section class="card"><h3>Active problems</h3>${pr.length?pr.map(x=>`<div class="li"><span>${esc(x.prob)}</span><small>${esc(fmtD(x.since))}</small></div>`).join(''):empty('None listed.')}
+  <h3 style="margin-top:14px">Lines & devices in situ</h3>${dv.length?dv.map(x=>`<div class="li"><span>${esc(x.dev)} <small>${esc(x.site||'')}</small></span><span class="pill">${x.ins?'Day '+(dBetween(x.ins,today())+1):''}</span></div>`).join(''):empty('None.')}</section>
+  ${lr?`<section class="card wide"><h3>Latest plan · ${esc(fmtD(lr.date))}${lr.by?' · '+esc(lr.by):''}</h3><div class="pre">${esc(lr.p||lr.a||'')}</div></section>`:''}
+  <section class="card wide"><h3>Case summary for presenting</h3><textarea id="sum" rows="9" readonly>${esc(summary(p))}</textarea><div class="row"><button class="btn pri" data-act="copysum">Copy summary</button><span class="note">Built from what you have entered. Read it through before you present.</span></div></section>
+  <section class="card wide"><h3>Patient record</h3><div class="row" style="margin:0"><button class="btn del" data-act="delpt">Delete this patient</button><span class="note">To keep a patient but hide them from the current list, set status to Discharged under History.</span></div></section>
+  </div>`},
+history(p){const m=mods(p),auto=new Set(UMOD[p.demo.unit]||[]);return `
+  ${card('Rotation & unit',grid(`${fld('demo.rot','Rotation','select',['',...Object.keys(ROT)])}${fld('demo.unit','Unit / ward','select',['',...(ROT[p.demo.rot]||[])])}`)+`<p class="hint" style="margin-bottom:6px">Extra sections for this patient (some switch on from the unit):</p><div class="cks">${MODS.map(([k,l])=>auto.has(k)?`<label class="ck dis"><input type="checkbox" checked disabled>${esc(l)} (from unit)</label>`:chk('demo.mx.'+k,l)).join('')}</div>`,'Example: tick Obstetrics for a pregnant patient on a medical ward, or Neuro observations for head injury in general surgery.')}
+  ${card('Biodata & admission',grid(`${fld('demo.name','Name / initials')}${fld('demo.ipno','IP / hospital number')}${fld('demo.age','Age','text',0,'','e.g. 45, 8 months, 3 days')}${fld('demo.dob','Date of birth','date')}${fld('demo.sex','Sex','select',['','Male','Female'])}
+  ${fld('demo.ward','Ward name / number')}${fld('demo.bed','Bed')}${fld('demo.doa','Date of admission','date')}${fld('demo.clerked','Date clerked','date')}
+  ${fld('demo.firm','Firm / consultant')}${fld('demo.source','Informant & reliability')}${fld('demo.residence','Residence')}${fld('demo.nok','Next of kin & contact')}
+  ${fld('demo.wt','Weight (kg)','number')}${fld('demo.ht','Height (cm)','number')}${fld('demo.status','Status','select',['Admitted','Critical','Discharged','Transferred','Referred','Absconded','Died'])}${fld('demo.dod','Date of discharge / outcome','date')}
+  ${fld('demo.allergies','Allergies (drug, food) and reaction','text',0,'w','e.g. Penicillin: rash. Or NKDA')}
+  ${fld('demo.dx','Working diagnosis','textarea',0,'w')}${fld('demo.ddx','Differential diagnoses','textarea',0,'w')}`)+calcBox(p))}
+  ${card('Presenting complaint',grid(`${fld('hx.cc','Chief complaints with duration','textarea',0,'w')}${fld('hx.hpi','History of presenting illness','textarea',0,'w','big')}`))}
+  ${card('Past medical & surgical history',grid(`${fld('hx.chronic','Chronic illnesses (HTN, DM, HIV, TB, asthma, SCD, epilepsy…) and control','textarea',0,'w')}${fld('hx.prevadm','Previous admissions','textarea')}${fld('hx.surg','Surgeries & trauma','textarea')}${fld('hx.transf','Blood transfusions','textarea')}
+  ${fld('hx.drugs','Drug history (current, recent, herbal, OTC)','textarea')}${fld('hx.immun','Immunisation / vaccines','textarea')}${fld('hx.screen','Screening (HIV status, last test)','textarea')}`))}
+  ${m.has('paeds')?card('Paediatric history',grid(`${fld('pd.birth','Pregnancy & birth (ANC, GA, mode, birth weight, cried at birth)','textarea')}${fld('pd.neo','Neonatal period (NBU admission, jaundice, phototherapy)','textarea')}${fld('pd.dev','Developmental milestones (gross motor, fine motor, language, social)','textarea')}${fld('pd.feed','Feeding & nutrition (breastfeeding, weaning, current diet)','textarea')}${fld('pd.socio','Caregiver, school, social circumstances','textarea',0,'w')}`)+`<h3 style="margin-top:16px">Immunisation (KEPI)</h3><div class="cks">${KEPI.map(k=>chk('pd.imm.'+k.replace(/[^A-Za-z0-9]/g,''),k)).join('')}</div>${grid(fld('pd.immnote','Missed / other vaccines','text',0,'w'))}
+  <h3 style="margin-top:16px">Anthropometry & nutrition</h3>`+grid(`${fld('pd.wt','Weight (kg)','number')}${fld('pd.len','Length / height (cm)','number')}${fld('pd.muac','MUAC (cm)','number')}${fld('pd.hc','Head circumference (cm)','number')}${fld('pd.wfh','Weight-for-height z-score')}${fld('pd.wfa','Weight-for-age z-score')}${fld('pd.hfa','Height-for-age z-score')}${fld('pd.oed','Bilateral pitting oedema','select',['','None','+','++','+++'])}${fld('pd.nutr','Nutritional status','select',['','Normal','MAM (moderate acute malnutrition)','SAM (severe acute malnutrition)','Stunted','Overweight'])}`),'Read z-scores off the WHO growth charts. MUAC under 11.5 cm (6–59 months) means SAM.'):''}
+  ${m.has('obs')||m.has('gyn')?'':`<details class="card"${p.hx.lmp||p.hx.gp?' open':''}><summary>Obstetric & gynaecological history (brief)</summary>${grid(`${fld('hx.lmp','LMP','date')}${fld('hx.gp','Gravida / para')}${fld('hx.contra','Contraception')}${fld('hx.gyn','Menstrual history, cervical screening','textarea',0,'w')}`)}</details>`}
+  ${card('Family & social history',grid(`${fld('hx.family','Family history (illnesses, deaths, similar symptoms)','textarea',0,'w')}${fld('hx.occ','Occupation')}${fld('hx.edu','Level of education')}${fld('hx.marital','Marital status')}${fld('hx.living','Housing, water, sanitation')}
+  ${fld('hx.smoke','Smoking (pack-years)')}${fld('hx.alc','Alcohol (type, amount, duration)')}${fld('hx.subs','Other substances')}${fld('hx.diet','Diet')}${fld('hx.travel','Recent travel / contacts')}${fld('hx.social','Other social (support, finances, SHA / insurance)','textarea',0,'w')}`))}
+  ${card('Review of systems',grid(ROS.map(([k,l])=>fld('ros.'+k,l,'textarea')).join(''))+`<div class="row"><button class="btn" data-act="nad">Fill blank systems with "No complaints"</button></div>`)}`},
+exam(p){return `
+  ${card('General examination',grid(`${fld('exam.general','General appearance (state, distress, consciousness, nutrition, hydration)','textarea',0,'w')}
+  ${GEN.map(([k,l])=>fld('exam.g_'+k,l,'select',['','Absent','Present','Mild','Moderate','Severe'])).join('')}
+  ${fld('exam.gcs','GCS on admission','text',0,'','e.g. E4 V5 M6 = 15')}${fld('exam.gnotes','Other general findings (hands, eyes, neck, JVP, skin)','textarea',0,'w')}`),'Record admission vitals under Vitals & fluids so they feed the trend chart.')}
+  ${card('Systemic examination',grid(SYS.map(([k,l])=>fld('exam.'+k,l+' (inspection, palpation, percussion, auscultation)','textarea',0,'w')).join('')),mods(p).has('obs')?'Obstetric examination is in the Obstetrics tab.':mods(p).has('gyn')?'Pelvic and speculum examination are in the Gynaecology tab.':mods(p).has('psych')?'Mental state examination is in the Psychiatry tab.':'')}
+  ${card('Summary & impression',grid(`${fld('exam.summary','Clinical summary','textarea',0,'w')}${fld('exam.imp','Impression / provisional diagnosis','textarea',0,'w')}${fld('exam.mgmt','Initial management plan','textarea',0,'w')}`))}`},
+obs(p){const ga=gaFrom(p),e=eddOf(p),mons=sortD(p.mon,'dt');return `
+  ${card('Obstetric history & ANC profile',grid(`${fld('obs.g','Gravida','number')}${fld('obs.para','Para (e.g. 2+1)')}${fld('obs.lmp','LMP','date')}${fld('obs.edd','EDD by early scan (if dated)','date')}
+  ${fld('obs.anc','ANC visits (number, where)')}${fld('obs.bg','Blood group & Rh')}${fld('obs.hb','Haemoglobin (ANC)')}${fld('obs.hiv','HIV status / PMTCT')}${fld('obs.vdrl','VDRL / RPR')}${fld('obs.hbsag','HBsAg')}${fld('obs.td','TT / Td doses')}${fld('obs.ifas','IFAS, IPTp, deworming')}
+  ${fld('obs.prev','Previous pregnancies (year, GA, mode, outcome, complications)','textarea',0,'w')}${fld('obs.risk','Risk factors & high-risk conditions (pre-eclampsia, GDM, APH, previous CS, multiple pregnancy…)','textarea',0,'w')}`)+(e?`<div class="calc">EDD <b>${esc(fmtD(e))}</b>${ga!=null?` · GA today <b>${gaTxt(ga)}</b>`:''}${p.obs.edd?' (from scan)':' (from LMP, Naegele)'}</div>`:''))}
+  ${card('Obstetric examination',grid(`${fld('obs.fh','Fundal height (cm)','number')}${fld('obs.lie','Lie','select',['','Longitudinal','Transverse','Oblique','Unstable'])}${fld('obs.pres','Presentation','select',['','Cephalic','Breech','Shoulder','Face','Brow','Compound'])}${fld('obs.pos','Position (e.g. LOA)')}${fld('obs.desc','Descent (fifths palpable)')}${fld('obs.fhr','Fetal heart rate')}${fld('obs.contr','Contractions')}${fld('obs.oed','Oedema / reflexes')}
+  ${fld('obs.ve','Vaginal exam (cervix, dilatation, effacement, membranes, liquor, station, moulding, caput, pelvis)','textarea',0,'w')}${fld('obs.spec','Speculum exam','textarea',0,'w')}`))}
+  ${form('mon')}
+  ${card('Partograph: cervical dilatation',`<div class="fig"><svg data-ch="parto" role="img" aria-label="Partograph"></svg></div>`,'The alert line starts at the first reading of 4 cm or more and rises 1 cm per hour; the action line is 4 hours to its right. Follow your unit\'s partograph (or WHO Labour Care Guide) rules.')}
+  ${card('Monitoring entries',tbl('mon',mons,[['Time',r=>esc(fmtDT(r.dt))],['Cx cm','cx',1],['Descent','desc'],['Contr /10 min',r=>esc([r.contr,r.cdur].filter(Boolean).join(' · ')),1,r=>num(r.contr)>5],['FHR','fhr',1,r=>outR(r.fhr,110,160)],['Liquor','liq',0,r=>/^[MBA]/.test(r.liq||'')],['Mould','mould'],['BP / pulse',r=>esc([r.bp,r.pulse].filter(Boolean).join(' · '))],['Urine','urine'],['Oxytocin / MgSO₄',r=>esc([r.oxy,r.mg].filter(Boolean).join(' · '))],['Notes','note']]))}
+  ${form('deliv')}
+  ${card('Delivery records',tbl('deliv',sortD(p.deliv,'dt'),[['Date',r=>esc(fmtDT(r.dt))],['Mode',r=>esc(r.mode)+(r.ind?'<br><small class="note">'+esc(r.ind)+'</small>':'')],['Outcome','out',0,r=>r.out&&r.out!=='Live birth'],['Sex','sex'],['Weight g','bwt',1,r=>outR(r.bwt,2500,4000)],['APGAR',r=>esc([r.ap1,r.ap5,r.ap10].filter(Boolean).join(' / ')),1,r=>num(r.ap5)!=null&&+r.ap5<7],['Placenta','plac'],['EBL mL','ebl',1,r=>num(r.ebl)>=500],['Perineum','per'],['Complications','comp']]))}
+  ${card('Postnatal care',grid(`${fld('obs.bfeed','Breastfeeding & baby status','textarea')}${fld('obs.fp','Family planning counselling & method chosen','textarea')}${fld('obs.pnmood','Mood / EPDS screening','textarea')}${fld('obs.pnc','Discharge, PNC & immunisation follow-up','textarea')}`),'Daily postnatal checks (fundus, lochia, perineum, breasts, bladder) are part of each daily round.')}`},
+gyn(p){return `
+  ${card('Gynaecological history',grid(`${fld('gyn.menarche','Menarche (age)')}${fld('gyn.lmp','LMP','date')}${fld('gyn.cycle','Cycle (regularity, length, duration, flow)')}${fld('gyn.dysmen','Dysmenorrhoea')}
+  ${fld('gyn.ab','Abnormal bleeding (intermenstrual, postcoital, postmenopausal)','textarea')}${fld('gyn.dis','Vaginal discharge, pelvic pain, dyspareunia','textarea')}${fld('gyn.contra','Contraception history')}${fld('gyn.screen','Cervical screening (VIA / VILI, Pap, HPV) & last result')}
+  ${fld('gyn.sti','STI history & treatment')}${fld('gyn.fert','Fertility / subfertility history')}${fld('gyn.meno','Menopause & HRT')}${fld('gyn.obs','Obstetric summary (G, P, mode of deliveries)')}`))}
+  ${card('Gynaecological examination',grid(`${fld('gyn.abd','Abdomen & pelvis (masses, tenderness, ascites)','textarea',0,'w')}${fld('gyn.vulva','External genitalia','textarea')}${fld('gyn.spec','Speculum examination','textarea')}${fld('gyn.bim','Bimanual examination','textarea')}${fld('gyn.rv','Rectovaginal / PR','textarea')}${fld('gyn.breast','Breasts & lymph nodes','textarea',0,'w')}`))}`},
+onc(p){const w=wtKg(p),h=htCm(p);return `
+  ${card('Cancer diagnosis & treatment plan',grid(`${fld('onc.primary','Cancer / primary site')}${fld('onc.histo','Histology & date of diagnosis')}${fld('onc.stage','Stage (FIGO / TNM / other)')}${fld('onc.grade','Grade / risk group')}${fld('onc.markers','Baseline tumour markers')}
+  ${fld('onc.intent','Treatment intent','select',['','Curative','Neoadjuvant','Adjuvant','Palliative'])}${fld('onc.protocol','Protocol / regimen')}${fld('onc.ps','Performance status (ECOG / Lansky)')}
+  ${fld('onc.surg','Surgical plan','textarea')}${fld('onc.rt','Radiotherapy plan','textarea')}${fld('onc.mdt','Tumour board / MDT decision','textarea')}${fld('onc.pall','Pain & palliative care plan','textarea')}${fld('onc.psy','Psychosocial support, NHIF / SHA, finances','textarea',0,'w')}`)+(w&&h?`<div class="calc">BSA (Mosteller) <b>${Math.sqrt(w*h/3600).toFixed(2)} m²</b> for ${w} kg, ${h} cm</div>`:'<p class="hint">Enter weight and height (biodata, vitals or paediatric anthropometry) to get BSA.</p>'))}
+  ${form('chemo')}
+  ${card('Chemotherapy log',tbl('chemo',sortD(p.chemo,'date'),[['Date',r=>esc(fmtD(r.date))],['Cycle',r=>esc([r.cyc&&'C'+r.cyc,r.cday&&'D'+r.cday].filter(Boolean).join(' '))],['Drugs & doses','drugs'],['BSA','bsa'],['Checks','checks'],['Pre-meds','prem'],['Toxicities','tox'],['Next due',r=>esc(fmtD(r.next))]]))}`},
+nbu(p){const a=nbAge(p),rows=sortD(p.nbmon,'dt');return `
+  ${card('Birth & maternal details',grid(`${fld('nb.dobt','Date & time of birth','datetime-local')}${fld('nb.ga','GA at birth (weeks)','number')}${fld('nb.bwt','Birth weight (g)','number')}${fld('nb.mode','Mode of delivery')}${fld('nb.apgar','APGAR 1 / 5 / 10')}${fld('nb.resus','Resuscitation at birth')}${fld('nb.place','Inborn / outborn (from where)')}
+  ${fld('nb.mage','Mother: age, gravida / para')}${fld('nb.mhiv','Mother: HIV status & PMTCT')}${fld('nb.mvdrl','Mother: VDRL, HBsAg')}${fld('nb.mbg','Mother: blood group & Rh')}${fld('nb.rom','Rupture of membranes (duration), maternal fever, GBS')}${fld('nb.mmeds','Mother: conditions & drugs (MgSO₄, steroids, antibiotics)')}
+  ${fld('nb.care','Given at birth: vitamin K, TEO, BCG / OPV 0, cord care','textarea',0,'w')}`)+calcBox(p)+(a!=null?`<p class="hint">Age ${a} days${p.nb.ga?` · corrected GA ${gaTxt(Math.round(+p.nb.ga*7+a))}`:''}</p>`:''))}
+  ${form('nbmon')}
+  ${card(`Trend <select id="nbparam" style="width:auto;margin-left:8px;min-height:36px" aria-label="Parameter">${[['wt','Weight (g)'],['tsb','TSB (µmol/L)'],['gluc','Glucose'],['temp','Temperature'],['vol','Fluids mL/kg/day']].map(([k,l])=>`<option value="${k}"${k===ui.nbParam?' selected':''}>${l}</option>`).join('')}</select>`,`<div class="fig"><svg data-ch="nb" role="img" aria-label="Newborn trend"></svg></div>`,'Plot TSB on your phototherapy chart (by gestation and hours of age) to decide treatment.')}
+  ${card('Newborn monitoring chart',tbl('nbmon',rows,[['Time',r=>esc(fmtDT(r.dt))],['Weight g','wt',1],['Temp','temp',1,r=>outR(r.temp,36.5,37.5)],['HR','hr',1,r=>outR(r.hr,100,180)],['RR','rr',1,r=>outR(r.rr,30,60)],['SpO₂','spo2',1,r=>num(r.spo2)!=null&&+r.spo2<90],['Support','resp'],['Feeds',r=>esc([r.feed,r.vol&&r.vol+' mL/kg/d'].filter(Boolean).join(' · '))],['Glucose','gluc',1,r=>num(r.gluc)!=null&&+r.gluc<2.6],['TSB','tsb',1],['Photo','photo'],['KMC h','kmc',1],['Stool / urine','elim'],['Notes','note']]))}`},
+ed(p){return `
+  ${card('Triage & primary survey',grid(`${fld('sx.arr','Arrival time','datetime-local')}${fld('sx.triage','Triage category','select',['','Red (immediate)','Orange (very urgent)','Yellow (urgent)','Green (standard)','Blue (dead)'])}${fld('sx.mech','Mechanism / time of injury or onset')}${fld('sx.ample','AMPLE (allergies, meds, past history, last meal, events)')}
+  ${fld('sx.a','A: airway & C-spine','textarea')}${fld('sx.b','B: breathing','textarea')}${fld('sx.c','C: circulation & haemorrhage control','textarea')}${fld('sx.d','D: disability (GCS, pupils, glucose)','textarea')}${fld('sx.e','E: exposure & temperature','textarea')}${fld('sx.fast','eFAST / bedside tests','textarea')}
+  ${fld('sx.secondary','Secondary survey (head to toe)','textarea',0,'w')}${fld('sx.resus','Resuscitation & ED interventions','textarea',0,'w')}${fld('sx.dispo','Disposition','select',['','Admit to ward','To theatre','ICU / HDU','Observation','Discharged home','Referred','Died'])}${fld('sx.dispot','Disposition time & receiving team')}`))}`},
+surg(p){const m=mods(p),dr=sortD(p.drains,'dt');const tot={};p.drains.forEach(x=>{if(!x.dt||num(x.vol)==null)return;const k=x.dt.slice(0,10)+'|'+(x.drain||'Drain');tot[k]=(tot[k]||0)+ +x.vol});
+  const nr=[...p.neuro].filter(x=>x.dt).sort((a,b)=>a.dt<b.dt?-1:1).map((x,i,arr)=>{const g=(+x.e||0)+(+x.v||0)+(+x.m||0);const pg=i?(+arr[i-1].e||0)+(+arr[i-1].v||0)+(+arr[i-1].m||0):null;return{...x,g,drop:pg!=null&&g&&pg-g>=2}}).reverse();
+  return `
+  ${card('Pre-operative assessment',grid(`${fld('sx.asa','ASA grade','select',['','I','II','III','IV','V','E (emergency)'])}${fld('sx.consent','Consent','select',['','Signed','Pending','Not required'])}${fld('sx.fasting','Fasting from')}${fld('sx.gxm','Group & crossmatch (units)')}${fld('sx.anaes','Anaesthetic review')}${fld('sx.vte','VTE prophylaxis')}${fld('sx.abx','Prophylactic antibiotics')}${fld('sx.preop','Pre-op optimisation & checks','textarea',0,'w')}${p.demo.unit==='Urology'?fld('sx.uro','Urology notes (IPSS, PSA, catheter, haematuria, TWOC plan)','textarea',0,'w'):''}`))}
+  ${m.has('burns')?card('Burns',grid(`${fld('sx.tbsa','TBSA burnt (%)','number')}${fld('sx.depth','Depth (superficial, partial, full thickness)')}${fld('sx.btime','Time of burn','datetime-local')}${fld('sx.bmech','Mechanism (scald, flame, electrical, chemical)')}${fld('sx.inhal','Inhalation injury / circumferential burns')}${fld('sx.bnote','Burns plan (dressings, grafting, nutrition)','textarea',0,'w')}`)+calcBox(p)):''}
+  ${form('ops')}
+  ${card('Operations & procedures',tbl('ops',sortD(p.ops,'date'),[['Date',r=>esc(fmtD(r.date))+(dBetween(r.date,today())>=0?'<br><small class="note">POD '+dBetween(r.date,today())+'</small>':'')],['Procedure',r=>'<strong>'+esc(r.proc)+'</strong><br><small class="note">'+esc([r.urg,r.an,r.surg].filter(Boolean).join(' · '))+'</small>'],['Findings','find'],['EBL mL','ebl',1],['Drains','drains'],['Complications','comp'],['Post-op orders','post']]))}
+  ${m.has('neuro')?form('neuro')+card('Neuro observations',tbl('neuro',nr,[['Time',r=>esc(fmtDT(r.dt))],['GCS',r=>r.g?`${r.g} <small class="note">E${esc(r.e)}V${esc(r.v)}M${esc(r.m)}</small>`:'',1,r=>r.drop||(r.g&&r.g<=8)],['Pupil L','pl'],['Pupil R','pr'],['Power','pow'],['Notes','note']]),'Red = GCS 8 or less, or a drop of 2 or more since the previous reading.'):''}
+  ${form('drains')}
+  ${card('Drain & tube output',tbl('drains',dr,[['Time',r=>esc(fmtDT(r.dt))],['Drain','drain'],['mL','vol',1],['Character','char',0,r=>/Frank|Pus|Feculent/.test(r.char||'')],['Swing','swing'],['Bubbling','bubb'],['Notes','note']])+(Object.keys(tot).length?`<h3 style="margin-top:14px">Daily totals</h3>${Object.keys(tot).sort().reverse().map(k=>{const [d,n]=k.split('|');return `<div class="li"><span>${esc(fmtD(d))} · ${esc(n)}</span><b>${tot[k]} mL</b></div>`}).join('')}`:''))}
+  ${form('wound')}
+  ${card('Wound, flap & limb checks',tbl('wound',sortD(p.wound,'dt'),[['Time',r=>esc(fmtDT(r.dt))],['Site','site'],['Colour','col'],['Cap refill','crt'],['Warmth','temp'],['Wound','state'],['Dressing / plan','dress']]))}`},
+psych(p){return `
+  ${card('Psychiatric history',grid(`${fld('ps.legal','Admission legal status','select',['','Voluntary','Involuntary (Mental Health Act)','Court / police referral','Emergency admission'])}${fld('ps.collat','Collateral history from')}
+  ${fld('ps.pc','Presenting complaints in the patient\'s own words','textarea',0,'w')}${fld('ps.past','Past psychiatric history (diagnoses, admissions, treatment, response, ECT)','textarea',0,'w')}${fld('ps.subs','Substance use (substance, onset, amount, last use, withdrawal)','textarea')}${fld('ps.forensic','Forensic history','textarea')}
+  ${fld('ps.personal','Personal history (birth, childhood, schooling, work, relationships)','textarea')}${fld('ps.premorbid','Premorbid personality','textarea')}${fld('ps.family','Family psychiatric history','textarea',0,'w')}`))}
+  ${card('Mental state examination',grid(`${fld('ps.app','Appearance & behaviour','textarea')}${fld('ps.speech','Speech (rate, volume, tone, quantity)','textarea')}${fld('ps.mood','Mood (subjective)')}${fld('ps.affect','Affect (objective: range, congruence)')}
+  ${fld('ps.tform','Thought form / process','textarea')}${fld('ps.tcont','Thought content (delusions, obsessions, suicidal / homicidal ideas)','textarea')}${fld('ps.perc','Perception (hallucinations, illusions)','textarea')}${fld('ps.cog','Cognition (orientation, attention, memory, MMSE)','textarea')}
+  ${fld('ps.insight','Insight','select',['','Full','Partial','Poor','None'])}${fld('ps.judg','Judgement')}`))}
+  ${card('Risk assessment',grid(`${fld('ps.rs','Self-harm / suicide','select',RISK)}${fld('ps.ro','Harm to others','select',RISK)}${fld('ps.rn','Self-neglect','select',RISK)}${fld('ps.ra','Absconding','select',RISK)}${fld('ps.rv','Vulnerability (exploitation)','select',RISK)}${fld('ps.obsl','Observation level','select',['','General','Intermittent','Close','Constant (1:1)'])}${fld('ps.rplan','Risk details & management plan','textarea',0,'w')}`))}
+  ${card('Formulation & diagnosis',grid(`${fld('ps.formul','Biopsychosocial formulation (predisposing, precipitating, perpetuating, protective)','textarea',0,'w','big')}${fld('ps.dx','Diagnosis (DSM-5 / ICD-11)','textarea',0,'w')}${fld('ps.monitor','Drug monitoring (lithium levels, clozapine FBC, metabolic, ECG)','textarea',0,'w')}`))}
+  ${form('scales')}
+  ${card('Rating scales',tbl('scales',sortD(p.scales,'date'),[['Date',r=>esc(fmtD(r.date))],['Scale','scale'],['Score','score',1],['Meaning',r=>esc(r.note||interp(r.scale,r.score))]]),'Meanings shown are the usual published cut-offs; your notes replace them.')}`},
+vitals(p){
+  const rows=[...p.vitals].sort(byDT);
+  const fb={};p.vitals.forEach(v=>{if(!v.dt)return;const d=v.dt.slice(0,10);const i=num(v.intake),o=num(v.urine);if(i==null&&o==null)return;fb[d]=fb[d]||{i:0,o:0};fb[d].i+=i||0;fb[d].o+=o||0});
+  const fbd=Object.keys(fb).sort().reverse(),nw=useNews(p);
+  const opts=[['hr','Pulse'],['temp','Temperature'],['rr','Respiratory rate'],['sbp','Blood pressure'],['spo2','SpO₂'],['rbs','Blood sugar'],...(nw?[['news','NEWS2 score']]:[]),['urine','Urine output'],['wt','Weight']];
+  if(!opts.some(o=>o[0]===ui.vParam))ui.vParam='hr';
+  return `${form('vitals')}
+  <div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><h3 style="margin:0">Trend</h3><select id="vparam" style="width:auto" aria-label="Parameter">${opts.map(([k,l])=>`<option value="${k}"${k===ui.vParam?' selected':''}>${l}</option>`).join('')}</select></div><div class="fig"><svg data-ch="v" role="img" aria-label="Vitals trend chart"></svg></div><p class="hint">Green band = usual ${isPaed(p)?'range for this age (approximate; check your unit\'s chart)':'adult range'}. Red dots fall outside it.</p></div>
+  <div class="card"><h3>Vitals chart (${rows.length})</h3>${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date & time</th><th class="n">Temp</th><th class="n">Pulse</th><th class="n">RR</th><th class="n">BP</th><th class="n">MAP</th><th class="n">SpO₂</th><th>AVPU / GCS</th><th class="n">RBS</th><th class="n">Pain</th><th class="n">In / Out mL</th>${nw?'<th>NEWS2</th>':''}<th></th></tr></thead><tbody>
+  ${rows.map(v=>{const map=num(v.sbp)!=null&&num(v.dbp)!=null?Math.round((+v.sbp+2*v.dbp)/3):'';return `<tr><td>${esc(fmtDT(v.dt))}${v.note?`<br><small class="note">${esc(v.note)}</small>`:''}</td><td${hc('temp',v.temp)}>${esc(v.temp)}</td><td${hc('hr',v.hr)}>${esc(v.hr)}</td><td${hc('rr',v.rr)}>${esc(v.rr)}</td><td class="n${isHi('sbp',v.sbp)||isHi('dbp',v.dbp)?' hi':''}">${v.sbp||v.dbp?esc((v.sbp||'')+'/'+(v.dbp||'')):''}</td><td class="n">${map}</td><td${hc('spo2',v.spo2)}>${esc(v.spo2)}${v.spo2?(v.o2==='On oxygen'?' O₂':' RA'):''}</td><td>${esc((v.avpu||'')[0]||'')}${v.gcs?' / '+esc(v.gcs):''}</td><td${hc('rbs',v.rbs)}>${esc(v.rbs)}</td><td${hc('pain',v.pain)}>${esc(v.pain)}</td><td class="n">${v.intake||v.urine?esc((v.intake||'–')+' / '+(v.urine||'–')):''}</td>${nw?`<td>${newsPill(p,v)}</td>`:''}<td>${acts('vitals',v.id)}</td></tr>`}).join('')}</tbody></table></div>`:empty('No readings yet.')}</div>
+  <div class="card"><h3>Daily fluid balance</h3>${fbd.length?`<table class="stack"><thead><tr><th>Date</th><th class="n">Intake mL</th><th class="n">Urine output mL</th><th class="n">Balance mL</th>${wtKg(p)?'<th class="n">UO mL/kg/h</th>':''}</tr></thead><tbody>${fbd.map(d=>{const b=fb[d].i-fb[d].o,w=wtKg(p),uo=w?fb[d].o/w/24:null;return `<tr><td>${esc(fmtD(d))}</td><td class="n">${fb[d].i}</td><td class="n">${fb[d].o}</td><td class="n" style="font-weight:600">${b>0?'+':''}${b}</td>${w?`<td class="n${uo<(isPaed(p)?1:0.5)?' hi':''}">${uo.toFixed(2)}</td>`:''}</tr>`}).join('')}</tbody></table><p class="hint">Totals of what you entered for each day. Urine output per kg per hour assumes a full 24-hour collection. Add other losses (vomitus, drains, stool) in the notes.</p>`:empty('Enter intake or urine output with a reading to see the daily balance.')}</div>`},
+labs(p){
+  const order=Object.keys(PANELS);const ix=a=>{const i=order.indexOf(a);return i<0?99:i};const panels=[...new Set(p.labs.map(l=>l.panel))].sort((a,b)=>ix(a)-ix(b));
+  const res=panels.map(pn=>{const ls=p.labs.filter(l=>l.panel===pn);const dts=[...new Set(ls.map(l=>l.dt))].sort().reverse();
+    const pre=(PANELS[pn]||[]).map(r=>r[0]);const tests=[...new Set(ls.map(l=>l.test))].sort((a,b)=>{const x=pre.indexOf(a),y=pre.indexOf(b);return (x<0?99:x)-(y<0?99:y)});
+    return `<div class="card"><h3>${esc(pn)}</h3><div class="scroll"><table><thead><tr><th>Test</th>${dts.map(d=>`<th class="n">${esc(fmtDT(d))}</th>`).join('')}</tr></thead><tbody>${tests.map(t=>{const ex=ls.find(l=>l.test===t);return `<tr><td><strong>${esc(t)}</strong><br><small class="note">${esc([ex.unit,ex.ref&&'ref '+ex.ref].filter(Boolean).join(' · '))}</small></td>${dts.map(d=>{const l=ls.find(x=>x.test===t&&x.dt===d);if(!l)return '<td></td>';const f=flag(l.val,l.ref);return `<td class="n${f?' hi':''}">${esc(l.val)}${f?(f==='High'?' ↑':' ↓'):''}</td>`}).join('')}</tr>`}).join('')}</tbody></table></div></div>`}).join('');
+  const all=[...p.labs].sort(byDT);
+  return `<div class="card" id="labentry"><h3>Enter lab results</h3><div class="grid"><label class="fl"><span>Panel</span><select id="lpanel">${order.map(k=>`<option${k===ui.labPanel?' selected':''}>${esc(k)}</option>`).join('')}</select></label><label class="fl"><span>Date & time of sample</span><input id="ldt" type="datetime-local" value="${nowDT()}"></label></div>
+  <div class="lr lrh"><span>Test</span><span>Result</span><span>Unit</span><span>Reference range</span></div><div id="lrows">${(PANELS[ui.labPanel]||[['','','']]).map(labRow).join('')}</div>
+  <div class="row"><button class="btn" data-act="lrow">+ Add a row</button><button class="btn pri" data-act="lsave">Save results</button></div>
+  <p class="hint">Ranges are typical adult values. Edit them to match your hospital lab (they differ for children, newborns, pregnancy and by sex). Rows left without a result are skipped.</p></div>
+  ${res||`<div class="card">${empty('No results yet. Results appear here as a table by date so you can see trends.')}</div>`}
+  ${all.length?`<details class="card"><summary>Correct or delete individual results (${all.length})</summary><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Panel</th><th>Test</th><th class="n">Result</th><th></th></tr></thead><tbody>${all.map(l=>`<tr><td>${esc(fmtDT(l.dt))}</td><td>${esc(l.panel)}</td><td>${esc(l.test)}</td><td class="n">${esc(l.val)} ${esc(l.unit)}</td><td><button class="mini del" data-act="ldel" data-id="${l.id}">Delete</button></td></tr>`).join('')}</tbody></table></div></details>`:''}
+  <div id="imgentry">${form('imaging')}</div>
+  <div class="card"><h3>Imaging, ECG, procedures & other investigations</h3>${p.imaging.length?sortD(p.imaging,'date').map(i=>`<div class="li" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>${esc(i.type)} ${esc(i.region||'')}</strong><span><span class="pill ${i.status==='Reported'?'g':'a'}">${esc(i.status)}</span> <small class="note">${esc(fmtD(i.date))}</small></span></div>${i.find?`<div class="pre" style="margin-top:4px"><small class="note">Findings:</small> ${esc(i.find)}</div>`:''}${i.imp?`<div class="pre"><small class="note">Impression:</small> <strong>${esc(i.imp)}</strong></div>`:''}${thumbs(p.files.filter(f=>f.link===i.id))}<div style="margin-top:6px">${acts('imaging',i.id)} <button class="mini" data-act="addimg" data-id="${i.id}">+ Image</button></div></div>`).join(''):empty('None yet.')}</div>
+  ${filesSection(p)}`},
+meds(p){
+  const ms=[...p.meds].sort((a,b)=>(medActive(b)-medActive(a))||((b.start||'')<(a.start||'')?-1:1)),w=wtKg(p);
+  return `${form('meds')}<div class="card"><h3>Medication chart</h3>${ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Drug</th><th>Dose</th><th>Route</th><th>Frequency</th><th>Started</th><th>Day</th><th>Indication</th><th>Status</th><th></th></tr></thead><tbody>${ms.map(m=>{const a=medActive(m),dd=medDay(m);return `<tr${a?'':' style="opacity:.6"'}><td><strong>${esc(m.drug)}</strong>${m.note?`<br><small class="note">${esc(m.note)}</small>`:''}</td><td>${esc(m.dose)}${m.mgkg?`<br><small class="note">${esc(m.mgkg)} mg/kg${w?' → '+(+m.mgkg*w).toFixed(1)+' mg for '+w+' kg':''}</small>`:''}</td><td>${esc(m.route)}</td><td>${esc(m.freq)}</td><td>${esc(fmtD(m.start))}</td><td>${dd?'Day '+dd:''}</td><td>${esc(m.ind)}</td><td>${a?'<span class="pill g">Active</span>':`<span class="pill m">Stopped ${esc(fmtD(m.stop))}</span>`}</td><td>${acts('meds',m.id)}</td></tr>`}).join('')}</tbody></table></div>`:empty('No medications yet.')}<p class="hint">Day 1 is the start date. Set a stop date to move a drug to stopped; it stays in the chart for the record.${isPaed(p)?' The mg/kg figure is a calculation aid only; check every dose against the BNFc or your unit formulary.':''}</p></div>`},
+rounds(p){
+  const rs=sortD(p.rounds,'date'),F=fieldsOf('rounds',p),lab=Object.fromEntries(F.map(f=>[f[0],f[1]]));
+  const short={s:'S',o:'O',a:'A',p:'P',labs:'Results',img:'Imaging'};
+  const notes=rs.length?rs.map(r=>{const n=dBetween(p.demo.doa,r.date);const ks=Object.keys(r).filter(k=>!['id','date','by','todo'].includes(k)&&r[k]);const ord=F.map(f=>f[0]);ks.sort((a,b)=>ord.indexOf(a)-ord.indexOf(b));
+    return `<article class="rd"><h4>${n!=null?'Day '+(n+1)+' · ':''}${esc(fmtD(r.date))}${r.by?' · '+esc(r.by):''}</h4><dl>${ks.map(k=>`<dt>${esc(short[k]||(lab[k]||k).replace(/\s*\(.*\)/,''))}</dt><dd>${esc(r[k])}</dd>`).join('')}</dl><div style="margin-top:8px">${acts('rounds',r.id)}</div></article>`}).join(''):`<div class="card">${empty('No ward round notes yet. Add one after each review.')}</div>`;
+  return `<div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div class="seg"><button class="${ui.rview==='notes'?'on':''}" data-act="rview" data-v="notes">Round notes</button><button class="${ui.rview==='days'?'on':''}" data-act="rview" data-v="days">Day-by-day summary</button></div>
+  <div class="row" style="margin:0"><button class="btn" data-act="goto" data-t="labs" data-to="labentry">+ Lab results</button><button class="btn" data-act="goto" data-t="labs" data-to="imgentry">+ Imaging</button><button class="btn" data-act="goto" data-t="vitals">+ Vitals</button><button class="btn" data-act="goto" data-t="meds">+ Medication</button></div></div>
+  ${ui.rview==='days'?dayView(p):form('rounds')+`<div style="display:flex;flex-direction:column;gap:12px">${notes}</div>`}`},
+more(p){
+  const ts=[...p.tasks].sort((a,b)=>(!!a.done-!!b.done)||((a.due||'')<(b.due||'')?-1:1));
+  return `<div class="cols"><div>${form('tasks')}<div class="card"><h3>Tasks & pending items</h3>${ts.length?ts.map(taskRow).join(''):empty('No tasks.')}</div></div>
+  <div>${form('problems')}<div class="card"><h3>Problem list</h3>${p.problems.length?p.problems.map(x=>`<div class="li"><span><strong>${esc(x.prob)}</strong> <span class="pill ${x.st==='Resolved'?'m':'a'}">${esc(x.st)}</span><br><small>${esc([x.since&&'since '+fmtD(x.since),x.note].filter(Boolean).join(' · '))}</small></span>${acts('problems',x.id)}</div>`).join(''):empty('No problems listed.')}</div></div></div>
+  <div class="cols"><div>${form('devices')}<div class="card"><h3>Lines & devices</h3>${p.devices.length?p.devices.map(x=>`<div class="li"><span><strong>${esc(x.dev)}</strong> ${esc(x.site||'')}<br><small>Inserted ${esc(fmtD(x.ins))}${x.rem?' · removed '+esc(fmtD(x.rem)):x.ins?' · day '+(dBetween(x.ins,today())+1)+' in situ':''}${x.note?' · '+esc(x.note):''}</small></span>${acts('devices',x.id)}</div>`).join(''):empty('None recorded.')}</div></div>
+  <div>${form('consults')}<div class="card"><h3>Consults & referrals</h3>${p.consults.length?p.consults.map(x=>`<div class="li" style="display:block"><strong>${esc(x.spec)}</strong> <small class="note">${esc(fmtD(x.date))}</small><div>${esc(x.reason||'')}</div>${x.resp?`<div class="pre"><small class="note">Response:</small> ${esc(x.resp)}</div>`:'<span class="pill a">Awaiting review</span>'}<div style="margin-top:6px">${acts('consults',x.id)}</div></div>`).join(''):empty('None.')}</div></div></div>
+  ${card('Overall management plan, care & discharge',grid(`${fld('plan.mgmt','Overall management plan','textarea',0,'w')}${fld('plan.nutr','Nutrition & feeding plan','textarea')}${fld('plan.risk','Risk assessments (VTE prophylaxis, falls, pressure areas)','textarea')}${fld('plan.educ','Patient & family education / counselling','textarea')}${fld('plan.dc','Discharge plan (criteria, discharge meds, follow-up clinic, date)','textarea')}${fld('plan.notes','Learning points & other notes','textarea',0,'w')}`))}`}
+};
+function dayView(p){const days={},add=(d,k,h)=>{if(!d)return;d=String(d).slice(0,10);const x=days[d]=days[d]||{};(x[k]=x[k]||[]).push(h)};
+  p.rounds.forEach(r=>add(r.date,'Ward round',[r.by&&'<small class="note">'+esc(r.by)+'</small>',r.a&&'<b>A:</b> '+esc(r.a),r.p&&'<b>P:</b> '+esc(r.p)].filter(Boolean).join('<br>')||'Note recorded'));
+  const asc=a=>[...a].filter(x=>x.dt).sort((x,y)=>x.dt<y.dt?-1:1);
+  asc(p.vitals).forEach(v=>add(v.dt,'Vitals',`${esc(String(v.dt).slice(11,16))} ${esc(vstr(v))}`));
+  asc(p.labs).forEach(l=>{const f=flag(l.val,l.ref);add(l.dt,'Results',`<span class="${f?'hi':''}">${esc(l.test)} ${esc(l.val)}${l.unit?' '+esc(l.unit):''}${f?(f==='High'?' ↑':' ↓'):''}</span>`)});
+  p.imaging.forEach(i=>add(i.date,'Imaging & investigations',`${esc(i.type)} ${esc(i.region||'')}: ${esc(i.imp||i.status)}`));
+  p.meds.forEach(m=>{add(m.start,'Medication changes',`Started ${esc(m.drug)} ${esc([m.dose,m.route,m.freq].filter(Boolean).join(' '))}`);if(m.stop)add(m.stop,'Medication changes',`Stopped ${esc(m.drug)}`)});
+  p.ops.forEach(o=>add(o.date,'Operations',esc(o.proc)));
+  p.deliv.forEach(d=>add(d.dt,'Delivery',esc([d.mode,d.out,d.bwt&&d.bwt+' g'].filter(Boolean).join(' · '))));
+  asc(p.mon).forEach(m=>add(m.dt,'Labour / antenatal monitoring',esc([String(m.dt).slice(11,16),m.cx&&'Cx '+m.cx+' cm',m.fhr&&'FHR '+m.fhr].filter(Boolean).join(' · '))));
+  asc(p.nbmon).forEach(n=>add(n.dt,'Newborn',esc([String(n.dt).slice(11,16),n.wt&&n.wt+' g',n.tsb&&'TSB '+n.tsb,n.photo!=='None'&&n.photo].filter(Boolean).join(' · '))));
+  p.chemo.forEach(c=>add(c.date,'Chemotherapy',esc([c.cyc&&'Cycle '+c.cyc,c.drugs].filter(Boolean).join(': '))));
+  asc(p.neuro).forEach(n=>add(n.dt,'Neuro obs',esc(String(n.dt).slice(11,16)+' GCS '+((+n.e||0)+(+n.v||0)+(+n.m||0)))));
+  p.scales.forEach(s=>add(s.date,'Rating scales',esc(s.scale+' '+s.score)));
+  p.files.forEach(f=>add(f.date,'Images',esc(f.cat+(f.cap?': '+f.cap:''))));
+  p.tasks.filter(t=>t.done&&t.doneOn).forEach(t=>add(t.doneOn,'Tasks done',esc(t.task)));
+  const ks=Object.keys(days).sort().reverse();if(!ks.length)return `<div class="card">${empty('Nothing recorded yet. Each day you add rounds, vitals, results or medication changes, they gather here by day.')}</div>`;
+  const inline=['Results','Medication changes','Tasks done','Rating scales'];
+  return ks.map(d=>{const n=dBetween(p.demo.doa,d),x=days[d];return `<div class="card"><h3>${n!=null&&n>=0?'Day '+(n+1)+' · ':''}${esc(fmtD(d))}</h3>${Object.keys(x).map(k=>`<div class="li" style="display:block"><small class="note" style="font-weight:600">${k}</small><div>${inline.includes(k)?x[k].join(', '):x[k].join('<br>')}</div></div>`).join('')}</div>`}).join('')}
+const safeTh=t=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(t||'')?t:'';
+const thumbs=fs=>fs.length?`<div class="gal sm">${fs.map(f=>`<button class="gth" data-act="viewf" data-id="${f.id}" aria-label="Open image ${esc(f.cap||f.cat)}">${safeTh(f.th)?`<img src="${safeTh(f.th)}" alt="">`:'<span class="note">Open</span>'}</button>`).join('')}</div>`:'';
+function filesSection(p){const fs=sortD(p.files,'date');return `<div id="upentry">${form('files')}</div><div class="card"><h3>Images & findings (${fs.length})</h3>${fs.length?`<div class="gal">${fs.map(f=>`<figure class="gi"><button class="gth" data-act="viewf" data-id="${f.id}" aria-label="Open image">${safeTh(f.th)?`<img src="${safeTh(f.th)}" alt="${esc(f.cap||f.cat)}">`:'<span class="note">No preview, tap to open</span>'}</button><figcaption><div><span class="pill">${esc(f.cat)}</span> <small class="note">${esc(fmtD(f.date))}</small></div>${f.cap?`<strong>${esc(f.cap)}</strong>`:''}${f.find?`<div class="pre note">${esc(f.find)}</div>`:''}<div style="margin-top:6px">${acts('files',f.id)}</div></figcaption></figure>`).join('')}</div>`:empty('No images yet. Photograph X-ray films, ECGs, wounds, skin lesions or lab printouts and write your findings.')}<p class="hint">Images are kept on this device only. Avoid capturing faces, names or other identifying details.</p></div>`}
+async function prepImage(file){const url=URL.createObjectURL(file);try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('decode'));i.src=url});
+  const sc=max=>{const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c};
+  const big=sc(2000),blob=await new Promise(r=>big.toBlob(r,'image/jpeg',0.85));return{blob:blob||file,th:sc(360).toDataURL('image/jpeg',0.7)}}finally{URL.revokeObjectURL(url)}}
+const labRow=r=>`<div class="lr"><input data-c="0" value="${esc(r[0])}" placeholder="Test name" aria-label="Test"><input data-c="3" placeholder="Result" aria-label="Result"><input data-c="1" value="${esc(r[1])}" placeholder="Unit" aria-label="Unit"><input data-c="2" value="${esc(r[2])}" placeholder="e.g. 3.5–5.1" aria-label="Reference range"></div>`;
+const taskRow=t=>`<div class="task${t.done?' d':''}"><input type="checkbox" data-act="tdone" data-id="${t.id}"${t.done?' checked':''} aria-label="Done"><div class="tx">${esc(t.task)}<br><small class="note">${esc([t.cat,t.due&&'due '+fmtD(t.due)].filter(Boolean).join(' · '))}</small></div>${ui.tab==='more'?acts('tasks',t.id):''}</div>`;
+function summary(p){
+  const d=p.demo,day=dayOfAdm(p),lv=latestV(p),m=mods(p),ln=[];
+  ln.push(`${d.name||'Unnamed patient'}${d.age?', '+d.age+(/^\d+$/.test(d.age)?'-year-old':''):''}${d.sex?' '+d.sex.toLowerCase():''}${d.ipno?' (IP '+d.ipno+')':''}${d.unit||d.bed?', '+[d.unit,d.bed&&'bed '+d.bed].filter(Boolean).join(' '):''}.`);
+  if(m.has('obs')){const dl=lastDeliv(p),ga=gaFrom(p);const gp=[p.obs.g&&'G'+p.obs.g,p.obs.para&&'P'+p.obs.para].filter(Boolean).join(' ');if(dl)ln.push(`${gp?gp+', ':''}delivered ${fmtD(dl.dt)} by ${dl.mode}${dl.bwt?', baby '+dl.bwt+' g':''}${dl.ap5?', APGAR '+(dl.ap1||'?')+'/'+dl.ap5:''}; postnatal day ${pnDay(p)}.`);else if(gp||ga!=null)ln.push(`${gp}${ga!=null?' at '+gaTxt(ga)+' gestation':''}.`)}
+  if(m.has('nbu')){const a=nbAge(p);ln.push(`Newborn${a!=null?' aged '+a+' days':''}${p.nb.ga?', born at '+p.nb.ga+' weeks':''}${p.nb.bwt?', birth weight '+p.nb.bwt+' g':''}.`)}
+  if(d.doa)ln.push(`Admitted ${fmtD(d.doa)}${day?', day '+day+' of admission':''}.`);
+  if(p.hx.cc)ln.push(`Presented with ${one(p.hx.cc)}.`);
+  if(p.hx.chronic)ln.push(`Background: ${one(p.hx.chronic)}.`);
+  if(d.dx)ln.push(`Working diagnosis: ${one(d.dx)}.`);
+  if(d.ddx)ln.push(`Differentials: ${one(d.ddx)}.`);
+  if(m.has('onc')&&(p.onc.primary||p.onc.stage))ln.push(`Oncology: ${[p.onc.primary,p.onc.stage&&'stage '+p.onc.stage,p.onc.protocol].filter(Boolean).join(', ')}${p.chemo.length?', last cycle '+(latest(p.chemo,'date').cyc||'?')+' on '+fmtD(latest(p.chemo,'date').date):''}.`);
+  if(m.has('surg')){const o=lastOp(p);if(o)ln.push(`Underwent ${o.proc} on ${fmtD(o.date)}${pod(p)>=0?', now POD '+pod(p):''}.`)}
+  if(m.has('psych')&&(p.ps.legal||p.ps.rs))ln.push(`${p.ps.legal?p.ps.legal+' admission':''}${p.ps.rs?'; self-harm risk '+p.ps.rs.toLowerCase():''}${p.ps.obsl?'; on '+p.ps.obsl.toLowerCase()+' observation':''}.`);
+  ln.push(`Allergies: ${d.allergies||'not recorded'}.`);
+  if(lv&&vstr(lv)){const n=useNews(p)&&news(lv);ln.push(`Latest vitals (${fmtDT(lv.dt)}): ${vstr(lv)}${n?'. NEWS2 '+n.s:''}.`)}
+  const am=activeMeds(p);if(am.length)ln.push(`Current medications: ${am.map(x=>[x.drug,x.dose,x.route,x.freq].filter(Boolean).join(' ')+(medDay(x)?' (day '+medDay(x)+')':'')).join('; ')}.`);
+  const ab=abnLabs(p);if(ab.length)ln.push(`Abnormal results: ${ab.map(l=>`${l.test} ${l.val}${l.unit?' '+l.unit:''} ${l.f.toLowerCase()} (${fmtD(l.dt)})`).join('; ')}.`);
+  const im=p.imaging.filter(i=>i.imp);if(im.length)ln.push(`Imaging / other: ${im.map(i=>`${i.type}${i.region?' '+i.region:''}: ${one(i.imp)}`).join('; ')}.`);
+  const pend=[...openTasks(p).map(t=>t.task),...p.imaging.filter(i=>i.status!=='Reported').map(i=>i.type+(i.region?' '+i.region:''))];if(pend.length)ln.push(`Pending: ${pend.join('; ')}.`);
+  const lr=lastRound(p);if(lr&&lr.p)ln.push(`Plan (${fmtD(lr.date)} round): ${one(lr.p)}.`);
+  return ln.join('\n');
+}
+
+/* ---------- charts ---------- */
+function lineChart(s,pts,band,dec,two){
+  const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  if(!pts.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="tk" style="font-size:14px">No readings for this yet</text>`;return}
+  const vals=pts.flatMap(x=>[x.v,x.v2]).filter(x=>x!=null);if(band)vals.push(...band);
+  let lo=Math.min(...vals),hi=Math.max(...vals);const pd=(hi-lo)*.12||1;lo-=pd;hi+=pd;
+  const Lm=48,R=16,T=12,B=30;const X=i=>pts.length===1?(Lm+(W-Lm-R)/2):Lm+i*(W-Lm-R)/(pts.length-1);const Y=v=>T+(hi-v)*(H-T-B)/(hi-lo);
+  let g='';if(band)g+=`<rect x="${Lm}" y="${Y(band[1])}" width="${W-Lm-R}" height="${Math.max(0,Y(band[0])-Y(band[1]))}" class="band"/>`;
+  for(let i=0;i<=3;i++){const v=lo+(hi-lo)*i/3;g+=`<line x1="${Lm}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${Lm-6}" y="${Y(v)+4}" text-anchor="end" class="tk">${+v.toFixed(dec)}</text>`}
+  const line=(arr,c)=>{const pp=arr.map((x,i)=>x==null?null:`${X(i)},${Y(x)}`).filter(Boolean);return (pp.length>1?`<polyline class="${c}" points="${pp.join(' ')}"/>`:'')+arr.map((x,i)=>x==null?'':`<circle cx="${X(i)}" cy="${Y(x)}" r="4.5" class="${c}d${c==='l1'&&band&&(x<band[0]||x>band[1])?' out':''}"><title>${esc(fmtDT(pts[i].dt))}: ${x}</title></circle>`).join('')};
+  if(two)g+=line(pts.map(x=>x.v2),'l2');g+=line(pts.map(x=>x.v),'l1');
+  const idx=[...new Set(W<520?[0,pts.length-1]:[0,Math.floor((pts.length-1)/2),pts.length-1])];
+  idx.forEach(i=>g+=`<text x="${X(i)}" y="${H-8}" text-anchor="${pts.length>1&&i===0?'start':pts.length>1&&i===pts.length-1?'end':'middle'}" class="tk">${esc(fmtDT(pts[i].dt))}</text>`);
+  if(two)g+=`<text x="${W-R}" y="${T+10}" text-anchor="end" class="tk">solid systolic · dashed diastolic</text>`;
+  s.innerHTML=g;
+}
+function drawAll(){const p=P();if(!p)return;setR(p);
+  const sv=$('svg[data-ch="v"]');if(sv){const k=ui.vParam;const band=k==='news'?[0,4]:VRc[k]||null;
+    lineChart(sv,[...p.vitals].filter(v=>v.dt).sort((a,b)=>a.dt<b.dt?-1:1).map(v=>({v:k==='news'?(news(v)?news(v).s:null):num(v[k]),v2:k==='sbp'?num(v.dbp):null,dt:v.dt})).filter(x=>x.v!=null),band,k==='temp'||k==='rbs'?1:0,k==='sbp')}
+  const sn=$('svg[data-ch="nb"]');if(sn){const k=ui.nbParam;const B={temp:[36.5,37.5],gluc:[2.6,7]};lineChart(sn,[...p.nbmon].filter(v=>v.dt).sort((a,b)=>a.dt<b.dt?-1:1).map(v=>({v:num(v[k]),dt:v.dt})).filter(x=>x.v!=null),B[k]||null,k==='temp'||k==='gluc'?1:0)}
+  const sp=$('svg[data-ch="parto"]');if(sp)drawParto(sp,p);
+}
+function drawParto(s,p){const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  const pts=[...p.mon].filter(m=>m.dt&&num(m.cx)!=null).sort((a,b)=>a.dt<b.dt?-1:1);
+  if(!pts.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="tk" style="font-size:14px">Enter cervical dilatation in a monitoring entry to draw the partograph</text>`;return}
+  const t0=new Date(pts[0].dt).getTime(),hrs=pts.map(m=>(new Date(m.dt).getTime()-t0)/36e5);
+  const ai=pts.findIndex(m=>+m.cx>=4);let maxH=Math.max(12,Math.ceil(Math.max(...hrs))+1);if(ai>-1)maxH=Math.max(maxH,Math.ceil(hrs[ai]+(10-+pts[ai].cx)+5));
+  const Lm=40,R=14,T=12,B=30,X=h=>Lm+h*(W-Lm-R)/maxH,Y=c=>T+(10-c)*(H-T-B)/10;let g='';
+  for(let c=0;c<=10;c+=2)g+=`<line x1="${Lm}" x2="${W-R}" y1="${Y(c)}" y2="${Y(c)}" class="grid"/><text x="${Lm-6}" y="${Y(c)+4}" text-anchor="end" class="tk">${c}</text>`;
+  const step=maxH>16?4:2;for(let h=0;h<=maxH;h+=step)g+=`<text x="${X(h)}" y="${H-8}" text-anchor="middle" class="tk">${h} h</text>`;
+  if(ai>-1){const h0=hrs[ai],c0=+pts[ai].cx,h1=h0+(10-c0);g+=`<line x1="${X(h0)}" y1="${Y(c0)}" x2="${X(h1)}" y2="${Y(10)}" class="al"/><line x1="${X(h0+4)}" y1="${Y(c0)}" x2="${X(h1+4)}" y2="${Y(10)}" class="ac"/><text x="${X(h1)-4}" y="${Y(10)+14}" text-anchor="end" class="alt">Alert</text><text x="${Math.min(X(h1+4)+4,W-R)}" y="${Y(10)+14}" text-anchor="${X(h1+4)+40>W?'end':'start'}" class="act">Action</text>`}
+  g+=`<polyline class="l1" points="${pts.map((m,i)=>X(hrs[i])+','+Y(+m.cx)).join(' ')}"/>`+pts.map((m,i)=>`<circle cx="${X(hrs[i])}" cy="${Y(+m.cx)}" r="5" class="l1d"><title>${esc(fmtDT(m.dt))}: ${esc(m.cx)} cm</title></circle>`).join('');
+  g+=`<text x="${Lm+4}" y="${T+12}" class="tk">cm · hours from first entry (${esc(fmtDT(pts[0].dt))})</text>`;
+  s.innerHTML=g}
+
+/* ---------- ui bits ---------- */
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+function armed(b){if(b.dataset.armed)return true;b.dataset.armed='1';const t=b.textContent;b.textContent='Tap again to confirm';b.classList.add('arm');setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=t;b.classList.remove('arm')}},3500);return false}
+function modal(title,html){const m=$('#modal');m.innerHTML=`<div class="card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${html}<div class="row"><button class="btn" data-act="mclose">Close</button></div></div>`;m.hidden=false}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Copied');return true}catch(e){toast('Select the text and copy it manually');return false}}
+const blobToURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)});
+function urlToBlob(u){const [h,d]=String(u).split(',');const mt=(h.match(/data:([^;]+)/)||[])[1]||'image/jpeg';const bin=atob(d);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:mt})}
+async function buildBackup(img){const out={app:'ward-patient-book',version:3,exported:new Date().toISOString(),patients:Object.values(S.patients)};
+  if(img&&IDB){out.blobs={};for(const p of out.patients)for(const f of p.files||[]){try{const b=await getBlob(f.id);if(b)out.blobs[f.id]=await blobToURL(b)}catch(e){}}}return JSON.stringify(out)}
+async function saveFile(name,data){
+  if(!window.claude){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return 'saved'}catch(e){return 'fail'}}
+  try{const d=await claude.use('downloads');if(!d)return 'fail';await d.save({filename:name,data});return 'saved'}catch(e){return e&&e.code==='declined'?'declined':'fail'}}
+async function importData(txt){let o;try{o=JSON.parse(txt)}catch(e){toast('That is not a valid backup');return}
+  const arr=Array.isArray(o)?o:o&&o.patients;if(!Array.isArray(arr)){toast('No patients found in that backup');return}
+  let n=0,im=0;for(const r of arr){if(!r||!r.id)continue;const l=S.patients[r.id];if(!l||(r.updated||0)>(l.updated||0)){S.patients[r.id]=norm(r);queue(r.id);n++}}
+  if(o.blobs&&IDB)for(const [id,u] of Object.entries(o.blobs)){try{if(!(await getBlob(id))){await putBlob(id,urlToBlob(u));im++}}catch(e){}}
+  flushAll();$('#modal').hidden=true;render();toast(n||im?`Restored ${n} patient${n===1?'':'s'}${im?' and '+im+' image'+(im===1?'':'s'):''}`:'Everything in the backup is already here')}
+function goTab(t,to){ui.tab=t;ui.edit=null;renderTabs();renderTab();const el=to?document.getElementById(to):$('#tabs');if(el)el.scrollIntoView({block:'start',behavior:'smooth'})}
+
+/* ---------- events ---------- */
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.f){const p=P();if(!p)return;const f=t.dataset.f;setP(p,f,t.type==='checkbox'?t.checked:t.value);
+    if(f==='demo.rot')p.demo.unit=(ROT[t.value]||[''])[0];
+    touch(p);
+    if(f==='demo.rot'||f==='demo.unit'||f.startsWith('demo.mx.')){renderTabs();renderTab()}
+    else if(f==='demo.age'||f==='demo.dob')renderTabs();
+    if(f.startsWith('demo.')||f.startsWith('nb.')||f.startsWith('obs.')){renderStrip();renderList()}}
+  else if(t.id==='q'){ui.q=t.value;renderList()}});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='flt'){ui.filter=t.value;renderList()}
+  else if(t.id==='frot'){ui.frot=t.value;ui.funit='all';saveUI();fillFilters();renderList()}
+  else if(t.id==='funit'){ui.funit=t.value;saveUI();renderList()}
+  else if(t.id==='lpanel'){ui.labPanel=t.value;$('#lrows').innerHTML=(PANELS[t.value]||[['','','']]).map(labRow).join('')}
+  else if(t.id==='vparam'){ui.vParam=t.value;drawAll()}
+  else if(t.id==='nbparam'){ui.nbParam=t.value;drawAll()}
+  else if(t.id==='file'&&t.files[0]){t.files[0].text().then(importData);t.value=''}
+  else if(t.id==='upf'&&t.files.length){toast(t.files.length+' image'+(t.files.length>1?'s':'')+' selected. Add the findings, then tap Add.')}});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,p=P();
+  if(a==='new'){const np=newPatient();S.patients[np.id]=np;ui.cur=np.id;ui.tab='history';ui.edit=null;if(ui.filter==='out'){ui.filter='current';$('#flt').value='current'}touch(np);render();window.scrollTo(0,0);setTimeout(()=>{const f=$('[data-f="demo.name"]'),ae=document.activeElement;if(f&&(!ae||!ae.matches('input,textarea,select'))){f.scrollIntoView({block:'center'});f.focus()}},60)}
+  else if(a==='open'){ui.cur=b.dataset.id;ui.tab='overview';ui.edit=null;render();window.scrollTo(0,0)}
+  else if(a==='back'){ui.cur=null;render();window.scrollTo(0,0)}
+  else if(a==='tab'){goTab(b.dataset.t)}
+  else if(a==='goto'){goTab(b.dataset.t,b.dataset.to)}
+  else if(a==='rview'){ui.rview=b.dataset.v;renderTab()}
+  else if(a==='save'&&p){const k=b.dataset.k,box=b.closest('[data-form]'),o={};box.querySelectorAll('[data-n]').forEach(i=>{const v=i.value.trim();if(v!=='')o[i.dataset.n]=v});
+    if(!o[L[k].req]){toast('Fill in: '+fieldsOf(k,p).find(f=>f[0]===L[k].req)[1]);return}
+    if(k==='files'&&!(ui.edit&&ui.edit.k==='files')){const fl=[...((box.querySelector('#upf')||{}).files||[])];if(!fl.length){toast('Choose at least one image');return}if(!IDB){toast('This browser is blocking device storage, so images cannot be saved here');return}
+      b.disabled=true;b.textContent='Saving images…';let n=0;for(const file of fl){try{const r=await prepImage(file);const id=mkid();await putBlob(id,r.blob);p.files.push({...o,id,th:r.th,name:file.name});n++}catch(err){toast('Could not read '+file.name+' (try a JPG or PNG)')}}
+      ui.linkImg='';touch(p);renderTab();renderList();if(n)toast(`${n} image${n>1?'s':''} saved`);return}
+    const defs=L[k].def();if(['vitals','mon','nbmon','neuro','drains','wound','rounds'].includes(k)&&!Object.keys(o).some(x=>x!=='dt'&&x!=='date'&&o[x]!==defs[x])){toast('Enter at least one finding first');return}
+    let added=0;if(k==='rounds'&&o.todo){o.todo.split('\n').map(s=>s.trim()).filter(Boolean).forEach(t=>{p.tasks.push({id:mkid(),task:t,cat:'Other',due:o.date});added++});delete o.todo}
+    if(ui.edit&&ui.edit.k===k){const i=p[k].findIndex(x=>x.id===ui.edit.id);if(i>-1)p[k][i]={...o,id:ui.edit.id,...(p[k][i].done?{done:true,doneOn:p[k][i].doneOn}:{})}}else p[k].push({...o,id:mkid()});
+    ui.edit=null;touch(p);renderTab();renderStrip();renderList();toast(added?`Saved, and ${added} task${added>1?'s':''} added`:'Saved')}
+  else if(a==='edit'){const k=b.dataset.k;ui.edit={k,id:b.dataset.id};if(k==='tasks'&&ui.tab!=='more'){ui.tab='more';renderTabs()}if(k==='rounds')ui.rview='notes';renderTab();const f=$(`[data-form="${k}"]`);if(f)f.scrollIntoView({block:'start',behavior:'smooth'})}
+  else if(a==='cancel'){ui.edit=null;renderTab()}
+  else if(a==='del'&&p){if(!armed(b))return;const k=b.dataset.k;if(k==='files')delBlob(b.dataset.id);p[k]=p[k].filter(x=>x.id!==b.dataset.id);if(ui.edit&&ui.edit.id===b.dataset.id)ui.edit=null;touch(p);renderTab();renderStrip();renderList()}
+  else if(a==='tdone'&&p){const t=p.tasks.find(x=>x.id===b.dataset.id);if(t){t.done=b.checked;t.doneOn=b.checked?today():undefined;touch(p);setTimeout(()=>{renderTab();renderList()},250)}}
+  else if(a==='nad'&&p){ROS.forEach(([k])=>{if(!(p.ros[k]||'').trim())p.ros[k]='No complaints'});touch(p);renderTab()}
+  else if(a==='lrow'){$('#lrows').insertAdjacentHTML('beforeend',labRow(['','','']))}
+  else if(a==='lsave'&&p){const dt=$('#ldt').value||nowDT(),panel=ui.labPanel==='Other test (type your own)'?'Other tests':ui.labPanel;let n=0;
+    $$('#lrows .lr').forEach(r=>{const g=c=>r.querySelector(`[data-c="${c}"]`).value.trim();if(g(0)&&g(3)){p.labs.push({id:mkid(),dt,panel,test:g(0),val:g(3),unit:g(1),ref:g(2)});n++}});
+    if(!n){toast('Enter at least one result (and a test name)');return}touch(p);renderTab();renderList();toast(`${n} result${n>1?'s':''} saved`)}
+  else if(a==='ldel'&&p){if(!armed(b))return;p.labs=p.labs.filter(x=>x.id!==b.dataset.id);touch(p);renderTab()}
+  else if(a==='carry'&&p){const lr=lastRound(p),f=b.closest('[data-form]').querySelector('[data-n="p"]');if(!lr||!lr.p){toast('No earlier plan to copy');return}f.value=(f.value?f.value+'\n':'')+lr.p;f.focus()}
+  else if(a==='pullv'&&p){const lv=latestV(p),f=b.closest('[data-form]').querySelector('[data-n="o"]');if(!lv){toast('No vitals recorded yet');return}const n=useNews(p)&&news(lv);f.value=`Vitals (${fmtDT(lv.dt)}): ${vstr(lv)}${n?', NEWS2 '+n.s:''}`+(f.value?'\n'+f.value:'');f.focus()}
+  else if(a==='pullr'&&p){const box=b.closest('[data-form]'),d=box.querySelector('[data-n="date"]').value||today();
+    const ls=p.labs.filter(l=>String(l.dt).slice(0,10)===d).map(l=>{const f=flag(l.val,l.ref);return `${l.test} ${l.val}${l.unit?' '+l.unit:''}${f?' ('+f.toLowerCase()+')':''}`});
+    const im=p.imaging.filter(i=>i.date===d).map(i=>`${i.type}${i.region?' '+i.region:''}: ${i.imp||i.find||i.status}`);
+    if(!ls.length&&!im.length){toast('No results or imaging dated '+fmtD(d));return}
+    const fl=box.querySelector('[data-n="labs"]'),fi=box.querySelector('[data-n="img"]');if(ls.length)fl.value=(fl.value?fl.value+'\n':'')+ls.join(', ');if(im.length)fi.value=(fi.value?fi.value+'\n':'')+im.join('\n');toast('Inserted results from '+fmtD(d))}
+  else if(a==='copysum'){const t=$('#sum');if(!(await copyText(t.value))){t.focus();t.select()}}
+  else if(a==='delpt'&&p){if(!armed(b))return;const id=p.id,fl=p.files.map(f=>f.id);delete S.patients[id];await write(id);fl.forEach(delBlob);ui.cur=null;render();toast('Patient deleted')}
+  else if(a==='addimg'){ui.linkImg=b.dataset.id;ui.edit=null;renderTab();const u=$('#upentry');if(u)u.scrollIntoView({block:'start',behavior:'smooth'})}
+  else if(a==='viewf'&&p){const f=p.files.find(x=>x.id===b.dataset.id);if(!f)return;let bl=null;try{bl=await getBlob(f.id)}catch(e){}const u=bl?URL.createObjectURL(bl):safeTh(f.th);if(!u){toast('Image not found on this device');return}
+    modal(f.cap||f.cat,`<p class="note">${esc(f.cat)} · ${esc(fmtD(f.date))}</p><img class="full" src="${u}" alt="${esc(f.cap||f.cat)}">${f.find?`<p class="pre"><strong>Findings:</strong> ${esc(f.find)}</p>`:''}`);if(bl)$('#modal').dataset.url=u}
+  else if(a==='sugtask'&&p){p.tasks.push({id:mkid(),task:'Order '+b.dataset.n+' ('+b.dataset.w+')',cat:b.dataset.c,due:today()});touch(p);renderTab();renderList();toast('Added to tasks')}
+  else if(a==='offline'){modal('Use it offline',`<p>Save an offline copy of this tool as a file. Open that file in your browser (Chrome works best on Android) whenever you have no internet. It works fully offline, including images.</p><p class="note">The offline copy keeps its own patient list on that device, separate from this online page. To move patients between them, tap Back up in one and Restore in the other.</p><div class="row"><button class="btn pri" data-act="getoff">Download offline copy</button></div>`)}
+  else if(a==='getoff'){const d=new DOMParser().parseFromString(SRC,'text/html');d.querySelectorAll('script:not([data-app]),meta[http-equiv],base').forEach(x=>x.remove());const r=await saveFile('ward-patient-book.html','<!DOCTYPE html>\n'+d.documentElement.outerHTML);toast(r==='saved'?'Offline copy saved':r==='declined'?'Cancelled':'Download is not available here. Use the file Claude sent you in the chat.')}
+  else if(a==='bk0'||a==='bk1'){b.disabled=true;b.textContent='Preparing…';const data=await buildBackup(a==='bk1');const r=await saveFile(`ward-book-backup-${today()}.json`,data);
+    if(r==='saved'){lastBk=Date.now();try{localStorage.setItem(LSB,String(lastBk))}catch(e){}setStatus();$('#modal').hidden=true;toast('Backup saved')}else if(r==='declined'){b.disabled=false;b.textContent=a==='bk1'?'Back up with images':'Back up without images'}
+    else{$('#modal .card').insertAdjacentHTML('beforeend',`<p class="note">Download is not available here. Copy this text and keep it safe (e.g. in a note or email to yourself), then paste it into Restore.</p><textarea id="mx" rows="6" readonly>${esc(data)}</textarea><div class="row"><button class="btn pri" data-act="mcopy">Copy backup</button><button class="btn" data-act="markbk">I have saved it</button></div>`);b.textContent='See below'}}
+  else if(a==='markbk'){lastBk=Date.now();try{localStorage.setItem(LSB,String(lastBk))}catch(e){}setStatus();$('#modal').hidden=true}
+  else if(a==='export'){if(!Object.keys(S.patients).length){toast('No patients to back up yet');return}const ni=Object.values(S.patients).reduce((s,p)=>s+p.files.length,0);
+    modal('Back up your patients',`<p>Your patients are stored only on this device. A backup file protects them if the phone is lost or the browser data is cleared, and lets you move them to another device with Restore.</p><div class="row"><button class="btn pri" data-act="bk1">Back up with images${ni?' ('+ni+')':''}</button><button class="btn" data-act="bk0">Back up without images</button></div>`)}
+  else if(a==='import'){modal('Restore from a backup',`<p class="note">Choose a backup file, or paste backup text below. Patients already here are kept; newer copies replace older ones.</p><div class="row"><button class="btn" data-act="pickfile">Choose backup file</button></div><textarea id="mi" rows="6" placeholder="…or paste backup text here" style="margin-top:12px"></textarea><div class="row"><button class="btn pri" data-act="doimport">Restore pasted text</button></div>`)}
+  else if(a==='pickfile'){$('#file').click()}
+  else if(a==='doimport'){importData($('#mi').value)}
+  else if(a==='mcopy'){const t=$('#mx');if(!(await copyText(t.value))){t.focus();t.select()}}
+  else if(a==='mclose'){$('#modal').hidden=true;const u=$('#modal').dataset.url;if(u){URL.revokeObjectURL(u);delete $('#modal').dataset.url}}
+});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')e.target.hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modal').hidden=true});
+if(!window.claude)$('#offbtn').hidden=true;
+if(!window.claude&&'serviceWorker' in navigator&&/^https?:/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('#instbtn').hidden=false});
+$('#instbtn').addEventListener('click',async()=>{if(!instEv)return;instEv.prompt();try{await instEv.userChoice}catch(e){}instEv=null;$('#instbtn').hidden=true});
+addEventListener('appinstalled',()=>{$('#instbtn').hidden=true;toast('Installed. Open Ward Book from your home screen.')});
+boot();
+}
+</script>
+</body></html>
